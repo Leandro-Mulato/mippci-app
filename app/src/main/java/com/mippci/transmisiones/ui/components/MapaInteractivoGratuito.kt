@@ -1,45 +1,121 @@
 package com.mippci.transmisiones.ui.components
 
-import android.annotation.SuppressLint
-import android.webkit.JavascriptInterface
-import android.webkit.WebChromeClient
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Map
-import androidx.compose.material.icons.filled.Satellite
-import androidx.compose.material.icons.filled.Terrain
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import com.mippci.transmisiones.ui.theme.MippciLightBlue
-import com.mippci.transmisiones.ui.theme.SlateSurface
-import com.mippci.transmisiones.ui.theme.SlateSurfaceVariant
+import androidx.compose.ui.unit.sp
+import com.mippci.transmisiones.ui.theme.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.util.concurrent.TimeUnit
+import kotlin.math.*
 
 /**
- * Mapa interactivo 100% gratuito sin necesidad de API Key ni iframe de Google Maps.
+ * Motor de descarga y caché en memoria para mosaicos (tiles 256x256) de mapas gratuitos.
  *
- * Utiliza Leaflet.js dentro de un WebView con 3 capas profesionales intercambiables:
- * - "calles" (Estándar): CartoDB Voyager (estilo limpio y moderno similar a Google Maps).
- * - "satelite" (Satélite): Esri World Imagery + capa de etiquetas viales.
- * - "terreno" (Relieve): OpenTopoMap con curvas de nivel y topografía.
- *
- * Soporta zoom multitáctil, desplazamiento fluido, marcador interactivo con ventana emergente
- * y selección directa de coordenadas al tocar cualquier punto del mapa.
+ * Funciona 100% en Kotlin nativo sin WebView, sin iframes y sin API Keys:
+ * - "calles": CartoDB Voyager (estilo limpio tipo Google Maps) con respaldo en OpenStreetMap.
+ * - "satelite": Esri World Imagery (imágenes satelitales reales).
+ * - "terreno": OpenTopoMap (mapa topográfico con relieve).
  */
-@SuppressLint("SetJavaScriptEnabled")
+private object TileMapLoader {
+    private val clienteHttp = OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .build()
+
+    // Caché LRU en memoria para hasta 160 mosaicos descargados (desplazamiento fluido a 60 FPS)
+    private val cacheTiles = LruCache<String, ImageBitmap>(160)
+
+    /** Obtiene un mosaico ya cacheado si existe en memoria. */
+    fun obtenerDeCache(clave: String): ImageBitmap? = cacheTiles.get(clave)
+
+    /** Descarga un mosaico PNG/JPG desde el servidor gratuito correspondiente y lo guarda en caché. */
+    suspend fun descargarTile(capa: String, z: Int, x: Int, y: Int): ImageBitmap? = withContext(Dispatchers.IO) {
+        val clave = "$capa/$z/$x/$y"
+        cacheTiles.get(clave)?.let { return@withContext it }
+
+        val urls = when (capa) {
+            "satelite" -> listOf(
+                // Esri World Imagery usa orden {z}/{y}/{x}
+                "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/$z/$y/$x"
+            )
+            "terreno" -> listOf(
+                "https://a.tile.opentopomap.org/$z/$x/$y.png",
+                "https://tile.openstreetmap.org/$z/$x/$y.png"
+            )
+            else -> listOf(
+                "https://a.basemaps.cartocdn.com/rastertiles/voyager/$z/$x/$y.png",
+                "https://tile.openstreetmap.org/$z/$x/$y.png"
+            )
+        }
+
+        for (url in urls) {
+            try {
+                val peticion = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", "MippciTransmisionesApp/2.0 (Android)")
+                    .get()
+                    .build()
+
+                clienteHttp.newCall(peticion).execute().use { respuesta ->
+                    if (respuesta.isSuccessful) {
+                        val bytes = respuesta.body?.bytes()
+                        if (bytes != null && bytes.isNotEmpty()) {
+                            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                            if (bmp != null) {
+                                val imageBitmap = bmp.asImageBitmap()
+                                cacheTiles.put(clave, imageBitmap)
+                                return@withContext imageBitmap
+                            }
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                // Intenta con la siguiente URL de respaldo si está disponible
+            }
+        }
+        null
+    }
+}
+
+/**
+ * Mapa interactivo 100% nativo en Jetpack Compose (sin WebView ni dependencias CDN).
+ *
+ * Permite:
+ * - Arrastrar el mapa libremente en cualquier dirección.
+ * - Acercar (+) y alejar (-) con botones dedicados y re-centrar en el marcador activo.
+ * - Cambiar entre 3 capas gratuitas: Calles (Carto Voyager), Satélite (Esri) y Terreno (OpenTopoMap).
+ * - Tocar cualquier punto del mapa para mover el pin y obtener sus coordenadas GPS exactas.
+ * - Mostrar aviso claro si el dispositivo o emulador no tiene conexión a internet/DNS.
+ */
 @Composable
 fun MapaInteractivoGratuito(
     latitud: Double,
@@ -50,88 +126,226 @@ fun MapaInteractivoGratuito(
     onTocarMapa: ((Double, Double) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    // Referencia estable al WebView para invocar funciones JS sin recargar toda la página
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
-    var paginaLista by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
-    // Mantiene actualizado el callback de toque sobre el mapa para el puente JavaScript -> Kotlin
+    // Centro actual de la cámara del mapa y nivel de zoom (entre 4 y 18)
+    var centroLat by remember { mutableStateOf(latitud) }
+    var centroLon by remember { mutableStateOf(longitud) }
+    var zoom by remember { mutableStateOf(15) }
+    var tamanoPx by remember { mutableStateOf(IntSize.Zero) }
+
+    // Mapa reactivo de mosaicos descargados visibles en pantalla + bandera de error de red
+    var tilesVisibles by remember { mutableStateOf<Map<String, ImageBitmap>>(emptyMap()) }
+    var sinInternetMapa by remember { mutableStateOf(false) }
+    var cargandoTiles by remember { mutableStateOf(false) }
+
     val callbackTocarActual by rememberUpdatedState(onTocarMapa)
 
-    // Actualiza la posición del marcador y la cámara suavemente cuando cambian las coordenadas
-    LaunchedEffect(latitud, longitud, tituloPin, paginaLista) {
-        if (paginaLista) {
-            val tituloEscapado = escaparParaJs(tituloPin)
-            webViewRef?.evaluateJavascript(
-                "window.actualizarUbicacion($latitud, $longitud, '$tituloEscapado');",
-                null
-            )
-        }
+    // Cuando cambia la ubicación buscada desde afuera, centra la cámara en las nuevas coordenadas
+    LaunchedEffect(latitud, longitud) {
+        centroLat = latitud
+        centroLon = longitud
     }
 
-    // Cambia la capa cartográfica (calles / satelite / terreno) sin perder el zoom ni el marcador
-    LaunchedEffect(capaActiva, paginaLista) {
-        if (paginaLista) {
-            webViewRef?.evaluateJavascript(
-                "window.cambiarCapa('$capaActiva');",
-                null
-            )
+    // Tamaño en píxeles de cada mosaico en pantalla (ajustado para pantallas de alta densidad)
+    val tileSizePx = 384f
+
+    // Descarga en paralelo todos los mosaicos necesarios para cubrir el área visible actual
+    LaunchedEffect(centroLat, centroLon, zoom, capaActiva, tamanoPx) {
+        if (tamanoPx.width <= 0 || tamanoPx.height <= 0) return@LaunchedEffect
+
+        val n = 1 shl zoom
+        val cx = lonATileX(centroLon, zoom)
+        val cy = latATileY(centroLat, zoom)
+
+        val radioX = ceil((tamanoPx.width / 2f) / tileSizePx).toInt() + 1
+        val radioY = ceil((tamanoPx.height / 2f) / tileSizePx).toInt() + 1
+
+        val minTx = floor(cx).toInt() - radioX
+        val maxTx = floor(cx).toInt() + radioX
+        val minTy = (floor(cy).toInt() - radioY).coerceIn(0, n - 1)
+        val maxTy = (floor(cy).toInt() + radioY).coerceIn(0, n - 1)
+
+        val nuevosTiles = HashMap<String, ImageBitmap>()
+        val faltantes = mutableListOf<Triple<String, Int, Int>>()
+
+        for (txRaw in minTx..maxTx) {
+            val tx = ((txRaw % n) + n) % n
+            for (ty in minTy..maxTy) {
+                val clave = "$capaActiva/$zoom/$tx/$ty"
+                val enCache = TileMapLoader.obtenerDeCache(clave)
+                if (enCache != null) {
+                    nuevosTiles[clave] = enCache
+                } else {
+                    faltantes.add(Triple(clave, tx, ty))
+                }
+            }
+        }
+
+        if (nuevosTiles.isNotEmpty()) {
+            tilesVisibles = tilesVisibles + nuevosTiles
+            sinInternetMapa = false
+        }
+
+        if (faltantes.isNotEmpty()) {
+            cargandoTiles = true
+            var exitoAlguno = nuevosTiles.isNotEmpty()
+            val descargados = mutableMapOf<String, ImageBitmap>()
+
+            faltantes.forEach { (clave, tx, ty) ->
+                scope.launch {
+                    val img = TileMapLoader.descargarTile(capaActiva, zoom, tx, ty)
+                    if (img != null) {
+                        descargados[clave] = img
+                        exitoAlguno = true
+                        tilesVisibles = tilesVisibles + (clave to img)
+                        sinInternetMapa = false
+                    }
+                    if (descargados.size == faltantes.size) {
+                        cargandoTiles = false
+                    }
+                }
+            }
+
+            // Si tras un breve tiempo no se pudo cargar ningún mosaico, muestra aviso claro de red
+            kotlinx.coroutines.delay(2500)
+            cargandoTiles = false
+            if (!exitoAlguno && descargados.isEmpty()) {
+                sinInternetMapa = true
+            }
+        } else {
+            cargandoTiles = false
         }
     }
 
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF0F172A))
+            .background(Color(0xFF111827))
             .border(1.dp, SlateSurfaceVariant, RoundedCornerShape(20.dp))
-    ) {
-        AndroidView(
-            factory = { ctx ->
-                WebView(ctx).apply {
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.cacheMode = WebSettings.LOAD_DEFAULT
-                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                    webChromeClient = WebChromeClient()
-
-                    // Puente JavaScript para notificar a Compose cuando el usuario toca el mapa
-                    addJavascriptInterface(
-                        object {
-                            @JavascriptInterface
-                            fun onMapaTocado(lat: Double, lon: Double) {
-                                post { callbackTocarActual?.invoke(lat, lon) }
-                            }
-                        },
-                        "AndroidMapa"
-                    )
-
-                    webViewClient = object : WebViewClient() {
-                        override fun onPageFinished(view: WebView?, url: String?) {
-                            super.onPageFinished(view, url)
-                            paginaLista = true
-                        }
-                    }
-
-                    // Carga el documento Leaflet con base URL HTTPS para permitir tiles externos sin bloqueo CORS
-                    val htmlInicial = construirHtmlLeaflet(
-                        latInicial = latitud,
-                        lonInicial = longitud,
-                        tituloInicial = escaparParaJs(tituloPin),
-                        capaInicial = capaActiva
-                    )
-                    loadDataWithBaseURL(
-                        "https://mippci.transmisiones.local/",
-                        htmlInicial,
-                        "text/html",
-                        "UTF-8",
-                        null
-                    )
-                    webViewRef = this
+            .onSizeChanged { tamanoPx = it }
+            // Arrastrar con el dedo para desplazar el mapa suavemente
+            .pointerInput(zoom) {
+                detectDragGestures { change, dragAmount ->
+                    change.consume()
+                    val n = (1 shl zoom).toDouble()
+                    val cx = lonATileX(centroLon, zoom) - (dragAmount.x / tileSizePx)
+                    val cy = latATileY(centroLat, zoom) - (dragAmount.y / tileSizePx)
+                    centroLon = tileXALon(cx, zoom).coerceIn(-180.0, 180.0)
+                    centroLat = tileYALat(cy.coerceIn(0.0, n - 0.001), zoom).coerceIn(-85.0, 85.0)
                 }
-            },
-            modifier = Modifier.fillMaxSize()
-        )
+            }
+            // Tocar un punto del mapa para mover el pin a esas coordenadas GPS
+            .pointerInput(zoom, centroLat, centroLon, tamanoPx) {
+                detectTapGestures { offset ->
+                    if (tamanoPx.width <= 0 || tamanoPx.height <= 0) return@detectTapGestures
+                    val dxTiles = (offset.x - tamanoPx.width / 2f) / tileSizePx
+                    val dyTiles = (offset.y - tamanoPx.height / 2f) / tileSizePx
+                    val nuevoTx = lonATileX(centroLon, zoom) + dxTiles
+                    val nuevoTy = latATileY(centroLat, zoom) + dyTiles
+                    val nuevaLat = tileYALat(nuevoTy, zoom).coerceIn(-85.0, 85.0)
+                    val nuevaLon = tileXALon(nuevoTx, zoom).coerceIn(-180.0, 180.0)
+                    callbackTocarActual?.invoke(nuevaLat, nuevaLon)
+                }
+            }
+    ) {
+        // Lienzo nativo de alto rendimiento que dibuja los mosaicos cartográficos y el pin rojo
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val n = 1 shl zoom
+            val cx = lonATileX(centroLon, zoom)
+            val cy = latATileY(centroLat, zoom)
+            val halfW = size.width / 2f
+            val halfH = size.height / 2f
 
-        // Selector flotante de capa cartográfica (Estándar / Satélite / Terreno)
+            val radioX = ceil(halfW / tileSizePx).toInt() + 1
+            val radioY = ceil(halfH / tileSizePx).toInt() + 1
+
+            val minTx = floor(cx).toInt() - radioX
+            val maxTx = floor(cx).toInt() + radioX
+            val minTy = (floor(cy).toInt() - radioY).coerceIn(0, n - 1)
+            val maxTy = (floor(cy).toInt() + radioY).coerceIn(0, n - 1)
+
+            // 1. Dibujar mosaicos cartográficos descargados
+            for (txRaw in minTx..maxTx) {
+                val tx = ((txRaw % n) + n) % n
+                for (ty in minTy..maxTy) {
+                    val clave = "$capaActiva/$zoom/$tx/$ty"
+                    val img = tilesVisibles[clave]
+                    val left = halfW + ((txRaw - cx) * tileSizePx).toFloat()
+                    val top = halfH + ((ty - cy) * tileSizePx).toFloat()
+
+                    if (img != null) {
+                        drawImage(
+                            image = img,
+                            dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
+                            dstSize = IntSize(ceil(tileSizePx).toInt() + 1, ceil(tileSizePx).toInt() + 1)
+                        )
+                    } else {
+                        // Cuadrícula sutil mientras carga el mosaico
+                        drawLine(
+                            color = Color(0xFF1F2937),
+                            start = Offset(left, top),
+                            end = Offset(left + tileSizePx, top),
+                            strokeWidth = 1f
+                        )
+                        drawLine(
+                            color = Color(0xFF1F2937),
+                            start = Offset(left, top),
+                            end = Offset(left, top + tileSizePx),
+                            strokeWidth = 1f
+                        )
+                    }
+                }
+            }
+
+            // 2. Dibujar marcador rojo del punto seleccionado
+            val pinTx = lonATileX(longitud, zoom)
+            val pinTy = latATileY(latitud, zoom)
+            val pinX = halfW + ((pinTx - cx) * tileSizePx).toFloat()
+            val pinY = halfH + ((pinTy - cy) * tileSizePx).toFloat()
+
+            // Halo exterior semitransparente
+            drawCircle(
+                color = MippciRed.copy(alpha = 0.28f),
+                radius = 28f,
+                center = Offset(pinX, pinY)
+            )
+            // Borde blanco del pin
+            drawCircle(
+                color = Color.White,
+                radius = 14f,
+                center = Offset(pinX, pinY)
+            )
+            // Centro rojo vibrante del pin
+            drawCircle(
+                color = MippciRed,
+                radius = 10f,
+                center = Offset(pinX, pinY)
+            )
+        }
+
+        // Etiqueta superior izquierda con nombre del sitio seleccionado
+        Surface(
+            color = SlateSurface.copy(alpha = 0.9f),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.align(Alignment.TopStart).padding(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(Icons.Default.LocationOn, contentDescription = null, tint = MippciRed, modifier = Modifier.size(14.dp))
+                Text(
+                    text = tituloPin,
+                    color = TextLight,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1
+                )
+            }
+        }
+
+        // Selector superior derecho de capa cartográfica (Calles / Satélite / Terreno)
         Row(
             modifier = Modifier
                 .align(Alignment.TopEnd)
@@ -154,11 +368,89 @@ fun MapaInteractivoGratuito(
                         .clip(CircleShape)
                         .background(if (capaActiva == codigo) MippciLightBlue else Color.Transparent)
                 ) {
-                    Icon(
-                        imageVector = icono,
-                        contentDescription = descripcion,
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
+                    Icon(icono, contentDescription = descripcion, tint = Color.White, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+
+        // Controles inferiores derechos: Zoom (+), Zoom (-) y Centrar en el pin
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(10.dp)
+                .background(SlateSurface.copy(alpha = 0.92f), RoundedCornerShape(14.dp))
+                .border(1.dp, SlateSurfaceVariant, RoundedCornerShape(14.dp))
+                .padding(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            IconButton(
+                onClick = { if (zoom < 18) zoom++ },
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "Acercar", tint = TextLight, modifier = Modifier.size(18.dp))
+            }
+            IconButton(
+                onClick = { if (zoom > 5) zoom-- },
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(Icons.Default.Remove, contentDescription = "Alejar", tint = TextLight, modifier = Modifier.size(18.dp))
+            }
+            IconButton(
+                onClick = {
+                    centroLat = latitud
+                    centroLon = longitud
+                    zoom = 15
+                },
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(Icons.Default.MyLocation, contentDescription = "Centrar", tint = MippciAmber, modifier = Modifier.size(16.dp))
+            }
+        }
+
+        // Atribución compacta obligatoria de OpenStreetMap / Carto / Esri
+        Text(
+            text = when (capaActiva) {
+                "satelite" -> "© Esri World Imagery"
+                "terreno" -> "© OpenTopoMap"
+                else -> "© OpenStreetMap • CARTO"
+            },
+            color = TextMuted,
+            fontSize = 9.sp,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(8.dp)
+                .background(SlateSurface.copy(alpha = 0.8f), RoundedCornerShape(6.dp))
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+        )
+
+        // Indicador discreto de descarga o aviso de falta de internet/DNS
+        if (cargandoTiles && tilesVisibles.isEmpty()) {
+            CircularProgressIndicator(
+                color = MippciAmber,
+                strokeWidth = 3.dp,
+                modifier = Modifier.align(Alignment.Center).size(32.dp)
+            )
+        } else if (sinInternetMapa) {
+            Surface(
+                color = SlateSurface.copy(alpha = 0.95f),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.align(Alignment.Center).padding(16.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(Icons.Default.CloudOff, contentDescription = null, tint = MippciAmber, modifier = Modifier.size(28.dp))
+                    Text(
+                        text = "Sin conexión a internet para cargar el mapa",
+                        color = TextLight,
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold)
+                    )
+                    Text(
+                        text = "Verifique Wi-Fi o DNS del dispositivo/emulador.",
+                        color = TextMuted,
+                        fontSize = 11.sp
                     )
                 }
             }
@@ -166,116 +458,26 @@ fun MapaInteractivoGratuito(
     }
 }
 
-/** Escapa comillas y saltos de línea para inyectar texto de forma segura en llamadas JavaScript. */
-private fun escaparParaJs(texto: String): String {
-    return texto
-        .replace("\\", "\\\\")
-        .replace("'", "\\'")
-        .replace("\n", " ")
-        .replace("\r", "")
+// =============================================================================
+// FUNCIONES DE PROYECCIÓN WEB MERCATOR (EPSG:3857) PARA MOSAICOS 256x256
+// =============================================================================
+
+/** Convierte longitud geográfica (-180..180) en coordenada X de mosaico para el nivel `zoom`. */
+private fun lonATileX(lon: Double, zoom: Int): Double =
+    (lon + 180.0) / 360.0 * (1 shl zoom)
+
+/** Convierte latitud geográfica (-85..85) en coordenada Y de mosaico para el nivel `zoom`. */
+private fun latATileY(lat: Double, zoom: Int): Double {
+    val rad = Math.toRadians(lat.coerceIn(-85.0511, 85.0511))
+    return (1.0 - ln(tan(rad) + 1.0 / cos(rad)) / PI) / 2.0 * (1 shl zoom)
 }
 
-/**
- * Genera el HTML autocontenido con Leaflet 1.9.4 y las capas gratuitas Carto Voyager,
- * Esri World Imagery (Satélite) y OpenTopoMap (Terreno).
- */
-private fun construirHtmlLeaflet(
-    latInicial: Double,
-    lonInicial: Double,
-    tituloInicial: String,
-    capaInicial: String
-): String = """
-<!DOCTYPE html>
-<html lang="es">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <style>
-    html, body, #mapa {
-      margin: 0;
-      padding: 0;
-      width: 100%;
-      height: 100%;
-      background: #0f172a;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    }
-    .leaflet-control-attribution {
-      font-size: 9px !important;
-      background: rgba(15, 23, 42, 0.72) !important;
-      color: #cbd5e1 !important;
-    }
-    .leaflet-control-attribution a { color: #60a5fa !important; }
-  </style>
-</head>
-<body>
-  <div id="mapa"></div>
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script>
-    // Inicialización del mapa Leaflet centrado en las coordenadas iniciales
-    const mapa = L.map('mapa', {
-      zoomControl: true,
-      attributionControl: true
-    }).setView([$latInicial, $lonInicial], 15);
+/** Convierte coordenada X de mosaico de vuelta a longitud geográfica. */
+private fun tileXALon(x: Double, zoom: Int): Double =
+    x / (1 shl zoom) * 360.0 - 180.0
 
-    // Capa 1: Calles estilo moderno (CartoDB Voyager, gratuito y similar a Google Maps)
-    const capaCalles = L.tileLayer(
-      'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-      { maxZoom: 20, subdomains: 'abcd', attribution: '&copy; OpenStreetMap &copy; CARTO' }
-    );
-
-    // Capa 2: Satélite real de alta resolución (Esri World Imagery + etiquetas)
-    const capaSatelite = L.layerGroup([
-      L.tileLayer(
-        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{x}/{y}',
-        { maxZoom: 19, attribution: '&copy; Esri World Imagery' }
-      ),
-      L.tileLayer(
-        'https://{s}.basemaps.cartocdn.com/rastertiles/voyager_only_labels/{z}/{x}/{y}{r}.png',
-        { maxZoom: 20, subdomains: 'abcd', opacity: 0.9 }
-      )
-    ]);
-
-    // Capa 3: Terreno / Topográfico gratuito (OpenTopoMap)
-    const capaTerreno = L.tileLayer(
-      'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
-      { maxZoom: 17, attribution: '&copy; OpenTopoMap (CC-BY-SA)' }
-    );
-
-    const capas = { calles: capaCalles, satelite: capaSatelite, terreno: capaTerreno };
-    let capaActual = capas['$capaInicial'] || capaCalles;
-    capaActual.addTo(mapa);
-
-    // Marcador principal interactivo
-    const marcador = L.marker([$latInicial, $lonInicial]).addTo(mapa);
-    marcador.bindPopup('<b>$tituloInicial</b>').openPopup();
-
-    // Permite mover el pin tocando cualquier punto del mapa y notifica a la app Android
-    mapa.on('click', function(e) {
-      const lat = Number(e.latlng.lat.toFixed(5));
-      const lon = Number(e.latlng.lng.toFixed(5));
-      marcador.setLatLng([lat, lon]);
-      marcador.bindPopup('<b>Punto seleccionado</b><br/>GPS: ' + lat + ', ' + lon).openPopup();
-      if (window.AndroidMapa && window.AndroidMapa.onMapaTocado) {
-        window.AndroidMapa.onMapaTocado(lat, lon);
-      }
-    });
-
-    // Función invocada desde Kotlin para mover el mapa tras buscar una dirección
-    window.actualizarUbicacion = function(lat, lon, titulo) {
-      marcador.setLatLng([lat, lon]);
-      marcador.bindPopup('<b>' + titulo + '</b><br/>GPS: ' + lat.toFixed(5) + ', ' + lon.toFixed(5)).openPopup();
-      mapa.flyTo([lat, lon], 16, { duration: 0.7 });
-    };
-
-    // Función invocada desde Kotlin para alternar entre Calles, Satélite y Terreno
-    window.cambiarCapa = function(codigo) {
-      if (!capas[codigo] || capas[codigo] === capaActual) return;
-      mapa.removeLayer(capaActual);
-      capaActual = capas[codigo];
-      capaActual.addTo(mapa);
-    };
-  </script>
-</body>
-</html>
-""".trimIndent()
+/** Convierte coordenada Y de mosaico de vuelta a latitud geográfica. */
+private fun tileYALat(y: Double, zoom: Int): Double {
+    val n = PI - 2.0 * PI * y / (1 shl zoom)
+    return Math.toDegrees(atan(sinh(n)))
+}
