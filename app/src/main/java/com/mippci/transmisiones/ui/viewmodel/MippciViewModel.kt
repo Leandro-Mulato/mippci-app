@@ -105,7 +105,7 @@ class MippciViewModel(private val repository: PautaRepository) : ViewModel() {
 
     init {
         viewModelScope.launch {
-            // 1. Asegura los 4 administradores base y la ruta inicial si es el primer arranque
+            // 1. Asegura el usuario administrador base y la ruta inicial si es el primer arranque
             repository.asegurarDatosBase()
 
             // 2. Ejecuta la primera sincronización completa al abrir la aplicación
@@ -147,7 +147,7 @@ class MippciViewModel(private val repository: PautaRepository) : ViewModel() {
                     onError("Contraseña incorrecta. Verifique e intente nuevamente.")
                 }
                 usuario.rol == "Pendiente" -> {
-                    onError("Su cuenta está PENDIENTE de aprobación por el Jefe de División (Alvaro Perez) o el Coordinador (Nelson).")
+                    onError("Su cuenta está PENDIENTE de aprobación por el administrador (Jefe de División o Coordinador).")
                 }
                 else -> {
                     _currentUserRole.value = usuario.rol
@@ -196,6 +196,56 @@ class MippciViewModel(private val repository: PautaRepository) : ViewModel() {
             )
             repository.guardarUsuario(nuevoUsuario)
             agregarNotificacionBot("👤 Solicitud de Registro: '$username' (C.I. ${cedula.trim()}) ingresó en estado PENDIENTE.")
+            onExito()
+        }
+    }
+
+    /**
+     * Permite a un administrador (Jefe de División o Coordinador) crear directamente un usuario
+     * activo con su rol asignado, guardándolo en Room y subiéndolo de inmediato a Supabase.
+     */
+    fun crearUsuarioPorAdmin(
+        nombre: String,
+        apellido: String,
+        cedula: String,
+        telefono: String,
+        contrasena: String,
+        rol: String,
+        onExito: () -> Unit,
+        onError: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            repository.sincronizarSoloUsuarios()
+
+            val username = "${nombre.trim()} ${apellido.trim()}".trim()
+            if (username.isBlank()) {
+                onError("Debe ingresar nombre y apellido del funcionario.")
+                return@launch
+            }
+            if (contrasena.length < 4) {
+                onError("La contraseña inicial debe tener al menos 4 caracteres.")
+                return@launch
+            }
+
+            val existente = repository.obtenerUsuarioExacto(username)
+            if (existente != null && !existente.eliminado) {
+                onError("Ya existe un funcionario activo con el nombre '$username'.")
+                return@launch
+            }
+
+            val usuarioCreado = UserEntity(
+                username = username,
+                nombre = nombre.trim(),
+                apellido = apellido.trim(),
+                cedula = cedula.trim(),
+                telefono = telefono.trim(),
+                contrasena = contrasena,
+                rol = rol,
+                actualizadoEn = System.currentTimeMillis(),
+                eliminado = false
+            )
+            repository.guardarUsuario(usuarioCreado)
+            agregarNotificacionBot("👤 [Personal Creado]: '${_currentUserName.value}' dio de alta a '$username' con el rol [$rol].")
             onExito()
         }
     }

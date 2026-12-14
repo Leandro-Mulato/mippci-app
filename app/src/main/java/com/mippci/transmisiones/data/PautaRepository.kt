@@ -78,8 +78,8 @@ class PautaRepository(
     // =========================================================================
 
     /**
-     * Garantiza que existan los 4 usuarios administradores/coordinadores base y la ruta inicial
-     * en la base de datos local cuando el teléfono se abre por primera vez (incluso sin internet).
+     * Garantiza que exista el usuario administrador base y la ruta inicial en la base local
+     * cuando el teléfono se abre por primera vez (incluso sin internet).
      */
     suspend fun asegurarDatosBase() {
         val usuariosExistentes = dao.obtenerTodosUsuariosParaSync()

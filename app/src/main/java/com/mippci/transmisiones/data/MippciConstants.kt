@@ -71,8 +71,8 @@ object MippciConstants {
     )
 
     /**
-     * Usuarios base del sistema (únicamente administradores y coordinadores institucionales).
-     * Se insertan como respaldo local inicial si el dispositivo inicia por primera vez sin internet.
+     * Único usuario administrador base del sistema.
+     * Desde esta cuenta el administrador puede crear y asignar roles al resto del personal.
      */
     val USUARIOS_BASE: List<UserEntity> = listOf(
         UserEntity(
@@ -83,39 +83,6 @@ object MippciConstants {
             telefono = "04121111111",
             contrasena = "mippci2026",
             rol = "Jefe de división",
-            actualizadoEn = TIMESTAMP_SEMILLA,
-            eliminado = false
-        ),
-        UserEntity(
-            username = "Nelson",
-            nombre = "Nelson",
-            apellido = "Sánchez",
-            cedula = "V-87654321",
-            telefono = "04122222222",
-            contrasena = "12345",
-            rol = "Coordinador",
-            actualizadoEn = TIMESTAMP_SEMILLA,
-            eliminado = false
-        ),
-        UserEntity(
-            username = "Maite",
-            nombre = "Maite",
-            apellido = "García",
-            cedula = "V-11223344",
-            telefono = "04123333333",
-            contrasena = "12345",
-            rol = "Productor",
-            actualizadoEn = TIMESTAMP_SEMILLA,
-            eliminado = false
-        ),
-        UserEntity(
-            username = "Wilman",
-            nombre = "Wilman",
-            apellido = "Rodríguez",
-            cedula = "V-44332211",
-            telefono = "04124444444",
-            contrasena = "12345",
-            rol = "Productor",
             actualizadoEn = TIMESTAMP_SEMILLA,
             eliminado = false
         )

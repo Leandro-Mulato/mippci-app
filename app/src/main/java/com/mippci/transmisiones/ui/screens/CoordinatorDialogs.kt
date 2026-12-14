@@ -738,3 +738,187 @@ fun DialogoConvocarPersonal(
         }
     }
 }
+
+// =============================================================================
+// DIÁLOGO 5: CREACIÓN DIRECTA DE USUARIOS POR EL ADMINISTRADOR
+// =============================================================================
+/**
+ * Formulario modal para que el administrador dé de alta nuevos funcionarios ya activos
+ * con su rol asignado y sincronización inmediata hacia Supabase.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DialogoCrearUsuario(
+    onDismiss: () -> Unit,
+    onCrearUsuario: (
+        nombre: String,
+        apellido: String,
+        cedula: String,
+        telefono: String,
+        contrasena: String,
+        rol: String,
+        onExito: () -> Unit,
+        onError: (String) -> Unit
+    ) -> Unit
+) {
+    var nombre by remember { mutableStateOf("") }
+    var apellido by remember { mutableStateOf("") }
+    var cedula by remember { mutableStateOf("") }
+    var telefono by remember { mutableStateOf("") }
+    var contrasena by remember { mutableStateOf("") }
+    var rolSeleccionado by remember { mutableStateOf(MippciConstants.ROLES_INSTITUCIONALES.first()) }
+    var menuRolAbierto by remember { mutableStateOf(false) }
+    var mensajeError by remember { mutableStateOf<String?>(null) }
+
+    val coloresCampo = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = MippciAmber,
+        unfocusedBorderColor = SlateSurfaceVariant,
+        focusedTextColor = TextLight,
+        unfocusedTextColor = TextLight
+    )
+
+    Dialog(onDismissRequest = onDismiss) {
+        Card(
+            modifier = Modifier.fillMaxWidth().fillMaxHeight(0.88f),
+            colors = CardDefaults.cardColors(containerColor = SlateSurface),
+            shape = RoundedCornerShape(24.dp),
+            border = BorderStroke(1.dp, MippciAmber.copy(alpha = 0.5f))
+        ) {
+            Column(
+                modifier = Modifier.padding(24.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "CREAR NUEVO USUARIO",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MippciAmber
+                    )
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, contentDescription = "Cerrar", tint = TextMuted)
+                    }
+                }
+
+                Text(
+                    text = "El funcionario quedará activo de inmediato en todos los dispositivos conectados.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextMuted
+                )
+
+                OutlinedTextField(
+                    value = nombre,
+                    onValueChange = { nombre = it; mensajeError = null },
+                    label = { Text("Nombre") },
+                    colors = coloresCampo,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = apellido,
+                    onValueChange = { apellido = it; mensajeError = null },
+                    label = { Text("Apellido") },
+                    colors = coloresCampo,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = cedula,
+                    onValueChange = { cedula = it; mensajeError = null },
+                    label = { Text("Cédula (ej: V-12345678)") },
+                    colors = coloresCampo,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = telefono,
+                    onValueChange = { telefono = it; mensajeError = null },
+                    label = { Text("Teléfono (ej: 04121234567)") },
+                    colors = coloresCampo,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = contrasena,
+                    onValueChange = { contrasena = it; mensajeError = null },
+                    label = { Text("Contraseña inicial") },
+                    colors = coloresCampo,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // Selector desplegable del cargo / rol oficial
+                ExposedDropdownMenuBox(
+                    expanded = menuRolAbierto,
+                    onExpandedChange = { menuRolAbierto = !menuRolAbierto },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    OutlinedTextField(
+                        value = rolSeleccionado,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Rol / Cargo") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = menuRolAbierto) },
+                        colors = coloresCampo,
+                        modifier = Modifier.fillMaxWidth().menuAnchor()
+                    )
+                    ExposedDropdownMenu(
+                        expanded = menuRolAbierto,
+                        onDismissRequest = { menuRolAbierto = false },
+                        modifier = Modifier
+                            .background(SlateSurface)
+                            .border(1.dp, SlateSurfaceVariant, RoundedCornerShape(8.dp))
+                    ) {
+                        MippciConstants.ROLES_INSTITUCIONALES.forEach { rol ->
+                            DropdownMenuItem(
+                                text = { Text(rol, color = TextLight) },
+                                onClick = {
+                                    rolSeleccionado = rol
+                                    menuRolAbierto = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                mensajeError?.let {
+                    Text(it, color = MippciRed, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onDismiss) {
+                        Text("CANCELAR", color = TextMuted)
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            if (nombre.isBlank() || apellido.isBlank() || cedula.isBlank() ||
+                                telefono.isBlank() || contrasena.isBlank()
+                            ) {
+                                mensajeError = "Complete todos los campos obligatorios."
+                                return@Button
+                            }
+                            onCrearUsuario(
+                                nombre,
+                                apellido,
+                                cedula,
+                                telefono,
+                                contrasena,
+                                rolSeleccionado,
+                                {},
+                                { err -> mensajeError = err }
+                            )
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = MippciAmber)
+                    ) {
+                        Text("CREAR USUARIO", color = Color.Black, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}

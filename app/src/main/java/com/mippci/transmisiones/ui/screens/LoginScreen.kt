@@ -248,7 +248,7 @@ fun LoginScreen(
                                 ) {
                                     Icon(Icons.Default.Security, contentDescription = null, tint = MippciAmber, modifier = Modifier.size(18.dp))
                                     Text(
-                                        text = "El rol operativo será asignado y aprobado por el Jefe de División (Alvaro Perez) o el Coordinador (Nelson).",
+                                        text = "El rol operativo será asignado y aprobado por el administrador (Jefe de División o Coordinador).",
                                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                                         color = TextLight
                                     )

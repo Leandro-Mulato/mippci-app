@@ -73,9 +73,11 @@ fun CoordinatorDashboard(
     // Pestaña activa y control de diálogos modales
     var pestanaActiva by remember { mutableStateOf("pautas") }
     var mostrarCrearPauta by remember { mutableStateOf(false) }
+    var mostrarCrearUsuario by remember { mutableStateOf(false) }
     var pautaEnEdicion by remember { mutableStateOf<PautaEntity?>(null) }
     var pautaAConvocar by remember { mutableStateOf<PautaEntity?>(null) }
     var mostrarDialogoNube by remember { mutableStateOf(false) }
+    val esAdministradorActual = (rolUsuario ?: "") in MippciConstants.ROLES_ADMINISTRADORES
 
     val coloresNav = NavigationBarItemDefaults.colors(
         selectedIconColor = Color.Black,
@@ -181,6 +183,15 @@ fun CoordinatorDashboard(
                 ) {
                     Icon(Icons.Default.Add, contentDescription = "Nueva Pauta")
                 }
+            } else if (pestanaActiva == "personal" && esAdministradorActual) {
+                FloatingActionButton(
+                    onClick = { mostrarCrearUsuario = true },
+                    containerColor = MippciAmber,
+                    contentColor = Color.Black,
+                    modifier = Modifier.testTag("add_user_fab")
+                ) {
+                    Icon(Icons.Default.PersonAdd, contentDescription = "Crear Usuario")
+                }
             }
         },
         containerColor = SlateBackground,
@@ -211,6 +222,7 @@ fun CoordinatorDashboard(
                 "personal" -> PestanaPersonal(
                     users = allUsers,
                     currentUserRole = rolUsuario.orEmpty(),
+                    onCrearUsuarioClick = { mostrarCrearUsuario = true },
                     onActualizarRol = { usuario, nuevoRol -> viewModel.actualizarRolUsuario(usuario, nuevoRol) },
                     onEliminarUsuario = { usuario -> viewModel.eliminarUsuario(usuario) }
                 )
@@ -262,6 +274,28 @@ fun CoordinatorDashboard(
             allUsers = allUsers,
             onDismiss = { pautaAConvocar = null },
             onConvocarBot = { viewModel.convocarPersonal(pauta.id) }
+        )
+    }
+
+    // Diálogo para que el administrador cree nuevos usuarios activos directamente
+    if (mostrarCrearUsuario) {
+        DialogoCrearUsuario(
+            onDismiss = { mostrarCrearUsuario = false },
+            onCrearUsuario = { nombre, apellido, cedula, telefono, contrasena, rol, onExito, onError ->
+                viewModel.crearUsuarioPorAdmin(
+                    nombre = nombre,
+                    apellido = apellido,
+                    cedula = cedula,
+                    telefono = telefono,
+                    contrasena = contrasena,
+                    rol = rol,
+                    onExito = {
+                        onExito()
+                        mostrarCrearUsuario = false
+                    },
+                    onError = onError
+                )
+            }
         )
     }
 
@@ -1004,6 +1038,7 @@ private fun PestanaBot(botLogs: List<String>) {
 private fun PestanaPersonal(
     users: List<UserEntity>,
     currentUserRole: String,
+    onCrearUsuarioClick: () -> Unit,
     onActualizarRol: (String, String) -> Unit,
     onEliminarUsuario: (String) -> Unit
 ) {
@@ -1016,17 +1051,37 @@ private fun PestanaPersonal(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Column {
-                Text(
-                    text = "Control de Personal Institucional",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = TextLight
-                )
-                Text(
-                    text = "Altas, aprobación de roles y bajas sincronizadas en PostgreSQL (Supabase).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextMuted
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Control de Personal",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = TextLight
+                    )
+                    Text(
+                        text = "Altas, aprobación de roles y bajas sincronizadas en Supabase.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted
+                    )
+                }
+
+                if (esAdministrador) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = onCrearUsuarioClick,
+                        colors = ButtonDefaults.buttonColors(containerColor = MippciAmber),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Default.PersonAdd, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("CREAR", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                }
             }
         }
 

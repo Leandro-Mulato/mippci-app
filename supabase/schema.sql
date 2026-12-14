@@ -159,15 +159,13 @@ CREATE POLICY "acceso_app_rutas" ON public.rutas_cobertura
     FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
 
 -- =============================================================================
--- DATOS INICIALES LIMPIOS (SOLO ADMINISTRADORES Y COORDINADORES BASE)
--- Sin pautas ni personal de prueba. Es seguro ejecutar este bloque varias veces.
+-- DATOS INICIALES LIMPIOS (ÚNICO USUARIO ADMINISTRADOR BASE)
+-- A partir de este usuario, el administrador crea y gestiona al resto del personal.
+-- Es seguro ejecutar este bloque varias veces.
 -- =============================================================================
 INSERT INTO public.usuarios (username, nombre, apellido, cedula, telefono, contrasena, rol, actualizado_en, eliminado)
 VALUES
-    ('Alvaro Perez', 'Alvaro', 'Perez', 'V-12345678', '04121111111', 'mippci2026', 'Jefe de división', 1700000000000, FALSE),
-    ('Nelson', 'Nelson', 'Sánchez', 'V-87654321', '04122222222', '12345', 'Coordinador', 1700000000000, FALSE),
-    ('Maite', 'Maite', 'García', 'V-11223344', '04123333333', '12345', 'Productor', 1700000000000, FALSE),
-    ('Wilman', 'Wilman', 'Rodríguez', 'V-44332211', '04124444444', '12345', 'Productor', 1700000000000, FALSE)
+    ('Alvaro Perez', 'Alvaro', 'Perez', 'V-12345678', '04121111111', 'mippci2026', 'Jefe de división', 1700000000000, FALSE)
 ON CONFLICT (username) DO NOTHING;
 
 INSERT INTO public.rutas_cobertura (id, puntos_serializados, actualizado_en)
