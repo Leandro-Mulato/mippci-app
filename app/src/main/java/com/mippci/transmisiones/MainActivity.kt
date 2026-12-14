@@ -1,0 +1,107 @@
+package com.mippci.transmisiones
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.ViewModelProvider
+import com.mippci.transmisiones.data.AppDatabase
+import com.mippci.transmisiones.data.MippciConstants
+import com.mippci.transmisiones.data.PautaRepository
+import com.mippci.transmisiones.data.SupabaseConfig
+import com.mippci.transmisiones.data.SupabaseSyncService
+import com.mippci.transmisiones.ui.screens.CoordinatorDashboard
+import com.mippci.transmisiones.ui.screens.LoginScreen
+import com.mippci.transmisiones.ui.screens.TechnicianDetailScreen
+import com.mippci.transmisiones.ui.screens.TechnicianFeed
+import com.mippci.transmisiones.ui.theme.MippciTheme
+import com.mippci.transmisiones.ui.viewmodel.MippciViewModel
+import com.mippci.transmisiones.ui.viewmodel.MippciViewModelFactory
+
+/**
+ * Actividad principal y punto de entrada único de la aplicación MIPPCI.
+ *
+ * Se encarga de:
+ * 1. Inicializar la capa de datos: base local Room, configuración de Supabase y cliente PostgREST.
+ * 2. Crear el [MippciViewModel] compartido para toda la sesión.
+ * 3. Controlar la navegación entre Login, Panel de Coordinación y Flujo Técnico según el rol activo.
+ */
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        // Ensamblaje de dependencias de la capa de datos (offline-first + nube Supabase)
+        val baseDeDatos = AppDatabase.obtenerBaseDeDatos(this)
+        val supabaseConfig = SupabaseConfig(this)
+        val syncService = SupabaseSyncService(supabaseConfig)
+        val repository = PautaRepository(
+            dao = baseDeDatos.pautaDao(),
+            supabaseConfig = supabaseConfig,
+            syncService = syncService
+        )
+
+        // Creación del ViewModel principal usando su Factory
+        val factory = MippciViewModelFactory(repository)
+        val viewModel = ViewModelProvider(this, factory)[MippciViewModel::class.java]
+
+        setContent {
+            MippciTheme {
+                val rolUsuario by viewModel.currentUserRole.collectAsState()
+                val pautaSeleccionadaId by viewModel.selectedPautaId.collectAsState()
+
+                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
+                    // Transición suave al cambiar entre inicio de sesión y pantallas operativas
+                    Crossfade(
+                        targetState = rolUsuario,
+                        label = "NavegacionPorRol",
+                        modifier = Modifier.fillMaxSize()
+                    ) { rol ->
+                        when {
+                            // Sin sesión activa -> Pantalla de autenticación y registro
+                            rol == null -> {
+                                LoginScreen(
+                                    viewModel = viewModel,
+                                    modifier = Modifier.padding(innerPadding)
+                                )
+                            }
+                            // Roles directivos / coordinación -> Panel completo con 5 pestañas
+                            rol in MippciConstants.ROLES_COORDINACION -> {
+                                CoordinatorDashboard(
+                                    viewModel = viewModel,
+                                    onLogout = { viewModel.cerrarSesion() },
+                                    modifier = Modifier.padding(innerPadding)
+                                )
+                            }
+                            // Personal técnico en campo -> Cronograma asignado y ficha de transmisión
+                            else -> {
+                                if (pautaSeleccionadaId == null) {
+                                    TechnicianFeed(
+                                        viewModel = viewModel,
+                                        onLogout = { viewModel.cerrarSesion() },
+                                        onSelectPauta = { viewModel.seleccionarPauta(it) },
+                                        modifier = Modifier.padding(innerPadding)
+                                    )
+                                } else {
+                                    TechnicianDetailScreen(
+                                        pautaId = pautaSeleccionadaId!!,
+                                        viewModel = viewModel,
+                                        onBack = { viewModel.seleccionarPauta(null) },
+                                        modifier = Modifier.padding(innerPadding)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

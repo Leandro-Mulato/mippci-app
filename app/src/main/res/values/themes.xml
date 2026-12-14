@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tema base de la ventana Android para la aplicación MIPPCI -->
+<resources>
+    <style name="Theme.MippciApp" parent="android:Theme.DeviceDefault.NoActionBar" />
+</resources>

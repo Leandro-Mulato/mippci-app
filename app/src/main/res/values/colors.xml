@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Colores institucionales base utilizados por los recursos XML de Android -->
+<resources>
+    <color name="mippci_azul">#FF1E3A8A</color>
+    <color name="mippci_ambar">#FFF59E0B</color>
+    <color name="mippci_rojo">#FFEF4444</color>
+    <color name="fondo_oscuro">#FF0F172A</color>
+    <color name="negro">#FF000000</color>
+    <color name="blanco">#FFFFFFFF</color>
+</resources>

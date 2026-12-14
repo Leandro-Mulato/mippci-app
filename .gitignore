@@ -1,0 +1,19 @@
+# Archivos de entorno y configuración local sensible (no subir a GitHub)
+.env
+local.properties
+debug.keystore
+*.jks
+
+# Carpetas temporales de compilación y caché de Gradle / Kotlin
+.gradle/
+.kotlin/
+build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Configuración local del IDE (Android Studio / IntelliJ)
+.idea/
+*.iml
+.DS_Store

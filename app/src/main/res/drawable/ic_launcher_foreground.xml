@@ -1,0 +1,93 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    
+    <!-- Sophisticated central circular plate with subtle border -->
+    <path
+        android:pathData="M54,54m-42,0a42,42 0,1 1,84 0a42,42 0,1 1,-84 0"
+        android:fillColor="#1E293B"
+        android:strokeColor="#334155"
+        android:strokeWidth="1.5"/>
+
+    <!-- Dynamic broadcasting signals (radial waves in background) -->
+    <path
+        android:pathData="M54,54m-34,0a34,34 0,1 1,68 0a34,34 0,1 1,-68 0"
+        android:strokeColor="#475569"
+        android:strokeWidth="1"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"/>
+
+    <!-- ====================================================== -->
+    <!-- MIPPCI CUSTOM VECTOR LOGO TYPOGRAPHY                   -->
+    <!-- ====================================================== -->
+
+    <!-- M (White, Serif Style) -->
+    <path
+        android:pathData="M 23,65 L 23,45 L 28,54 L 33,45 L 33,65"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4"
+        android:strokeLineCap="square"
+        android:strokeLineJoin="miter"/>
+    <!-- M Top/Bottom Serif Bars -->
+    <path
+        android:pathData="M 21,45 L 25,45 M 31,45 L 35,45 M 21,65 L 25,65 M 31,65 L 35,65"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2"/>
+
+    <!-- I (White, Serif Style) -->
+    <path
+        android:pathData="M 41,45 L 41,65"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4"
+        android:strokeLineCap="square"/>
+    <!-- I Serif Bars -->
+    <path
+        android:pathData="M 38,45 L 44,45 M 38,65 L 44,65"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2"/>
+
+    <!-- First P (MIPPCI Yellow, Rounded Bold) -->
+    <path
+        android:pathData="M 49,65 L 49,45 L 55,45 C 59,45 59,54 55,54 L 49,54"
+        android:strokeColor="#F59E0B"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"/>
+
+    <!-- Second P (MIPPCI Blue, Rounded Bold) -->
+    <path
+        android:pathData="M 62,65 L 62,45 L 68,45 C 72,45 72,54 68,54 L 62,54"
+        android:strokeColor="#3B82F6"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"/>
+
+    <!-- C (White, Elegant Curve) -->
+    <path
+        android:pathData="M 81,46 C 76,46 75,54 75,55 C 75,56 76,64 81,64"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000"/>
+
+    <!-- Second I (White, Serif with Red Dot) -->
+    <!-- Shaft -->
+    <path
+        android:pathData="M 89,49 L 89,65"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4"
+        android:strokeLineCap="square"/>
+    <!-- Bottom Serif -->
+    <path
+        android:pathData="M 86,65 L 92,65"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2"/>
+    <!-- Red Dot (Vibrant red, mimicking the logo) -->
+    <path
+        android:pathData="M 89,41 A 3,3 0,1,1 88.999,41 Z"
+        android:fillColor="#EF4444"/>
+
+</vector>
