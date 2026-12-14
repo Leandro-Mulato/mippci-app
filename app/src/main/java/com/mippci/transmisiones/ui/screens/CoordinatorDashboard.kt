@@ -2,8 +2,6 @@ package com.mippci.transmisiones.ui.screens
 
 import android.content.Intent
 import android.net.Uri
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -17,7 +15,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -27,16 +24,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
+import com.mippci.transmisiones.data.GeocoderService
 import com.mippci.transmisiones.data.MippciConstants
 import com.mippci.transmisiones.data.PautaEntity
 import com.mippci.transmisiones.data.ReporteFallaEntity
 import com.mippci.transmisiones.data.StatusLogEntity
+import com.mippci.transmisiones.data.UbicacionGeografica
 import com.mippci.transmisiones.data.UserEntity
 import com.mippci.transmisiones.ui.components.DialogoConfigurarSupabase
 import com.mippci.transmisiones.ui.components.IndicadorEstadoNube
+import com.mippci.transmisiones.ui.components.MapaInteractivoGratuito
 import com.mippci.transmisiones.ui.theme.*
 import com.mippci.transmisiones.ui.viewmodel.MippciViewModel
+import kotlinx.coroutines.launch
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -486,7 +486,7 @@ private fun FilaDetallePauta(icon: ImageVector, texto: String, maxLines: Int = 1
 }
 
 // =============================================================================
-// PESTAÑA 2: GEORREFERENCIACIÓN GOOGLE MAPS Y RUTA TÁCTICA SINCRONIZADA
+// PESTAÑA 2: GEORREFERENCIACIÓN GRATUITA (OPENSTREETMAP / LEAFLET) Y RUTA TÁCTICA
 // =============================================================================
 @Composable
 private fun PestanaMapa(
@@ -495,36 +495,41 @@ private fun PestanaMapa(
     onActualizarRuta: (List<String>) -> Unit
 ) {
     val context = LocalContext.current
-    var consultaBusqueda by remember { mutableStateOf("Palacio de Miraflores, Caracas, Venezuela") }
-    var ubicacionActiva by remember { mutableStateOf("Palacio de Miraflores, Caracas, Venezuela") }
-    var tipoMapa by remember { mutableStateOf("m") } // 'm' = Estándar, 'k' = Satélite, 'p' = Terreno
+    val scope = rememberCoroutineScope()
+
+    // Ubicación inicial centrada en Palacio de Miraflores (coordenadas reales)
+    var ubicacionActiva by remember { mutableStateOf(GeocoderService.SITIOS_FRECUENTES.first()) }
+    var consultaBusqueda by remember { mutableStateOf(ubicacionActiva.nombre) }
+    var capaMapa by remember { mutableStateOf("calles") } // "calles", "satelite", "terreno"
+    var buscando by remember { mutableStateOf(false) }
+    var errorBusqueda by remember { mutableStateOf<String?>(null) }
     var nuevoPuntoRuta by remember { mutableStateOf("") }
 
-    val ubicacionesRapidas = listOf(
-        "Palacio de Miraflores, Caracas",
-        "Plaza Bolívar, Caracas",
-        "Paseo Los Próceres, Caracas",
-        "Plaza Venezuela, Caracas",
-        "Asamblea Nacional, Caracas",
-        "VTV Canal 8, Los Ruices, Caracas",
-        "Aeropuerto Internacional de Maiquetía"
-    )
-
-    val consultaCodificada = remember(ubicacionActiva) {
-        try {
-            URLEncoder.encode(ubicacionActiva, "UTF-8")
-        } catch (e: Exception) {
-            ubicacionActiva.replace(" ", "+")
+    // Ejecuta una búsqueda gratuita contra OpenStreetMap Nominatim
+    fun ejecutarBusqueda(texto: String) {
+        if (texto.isBlank()) return
+        buscando = true
+        errorBusqueda = null
+        scope.launch {
+            val encontrada = GeocoderService.buscarUbicacion(texto)
+            buscando = false
+            if (encontrada != null) {
+                ubicacionActiva = encontrada
+            } else {
+                errorBusqueda = "No se encontró '$texto'. Intente incluir ciudad o estado."
+            }
         }
     }
-    val urlGoogleMapsEmbed = "https://maps.google.com/maps?q=$consultaCodificada&t=$tipoMapa&z=15&ie=UTF8&iwloc=&output=embed"
-    val enlaceCompartirMaps = "https://www.google.com/maps/search/?api=1&query=$consultaCodificada"
+
+    // Enlaces públicos gratuitos para abrir en cualquier app de mapas o compartir por WhatsApp
+    val enlaceOpenStreetMap = "https://www.openstreetmap.org/?mlat=${ubicacionActiva.lat}&mlon=${ubicacionActiva.lon}#map=16/${ubicacionActiva.lat}/${ubicacionActiva.lon}"
+    val uriGeoUniversal = "geo:${ubicacionActiva.lat},${ubicacionActiva.lon}?q=${ubicacionActiva.lat},${ubicacionActiva.lon}(${URLEncoder.encode(ubicacionActiva.nombre, "UTF-8")})"
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Buscador y accesos directos a puntos emblemáticos
+        // Buscador gratuito (Nominatim) y chips de sitios frecuentes
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -533,7 +538,7 @@ private fun PestanaMapa(
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "GEORREFERENCIACIÓN EN VIVO (GOOGLE MAPS)",
+                        text = "MAPA INTERACTIVO EN VIVO (OPENSTREETMAP / SATÉLITE)",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.sp),
                         color = MippciLightBlue
                     )
@@ -544,8 +549,8 @@ private fun PestanaMapa(
                     ) {
                         OutlinedTextField(
                             value = consultaBusqueda,
-                            onValueChange = { consultaBusqueda = it },
-                            placeholder = { Text("Buscar dirección o punto...", fontSize = 12.sp, color = TextMuted) },
+                            onValueChange = { consultaBusqueda = it; errorBusqueda = null },
+                            placeholder = { Text("Buscar ciudad, plaza o dirección...", fontSize = 12.sp, color = TextMuted) },
                             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = MippciLightBlue) },
                             trailingIcon = {
                                 if (consultaBusqueda.isNotEmpty()) {
@@ -564,27 +569,37 @@ private fun PestanaMapa(
                             modifier = Modifier.weight(1f)
                         )
                         Button(
-                            onClick = { if (consultaBusqueda.isNotBlank()) ubicacionActiva = consultaBusqueda.trim() },
+                            onClick = { ejecutarBusqueda(consultaBusqueda) },
+                            enabled = !buscando && consultaBusqueda.isNotBlank(),
                             colors = ButtonDefaults.buttonColors(containerColor = MippciLightBlue),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.height(56.dp)
                         ) {
-                            Text("BUSCAR", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            if (buscando) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
+                            } else {
+                                Text("BUSCAR", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
                         }
+                    }
+
+                    errorBusqueda?.let {
+                        Text(it, color = MippciAmber, style = MaterialTheme.typography.bodySmall)
                     }
 
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        ubicacionesRapidas.forEach { sitio ->
-                            val activo = ubicacionActiva.contains(sitio.substringBefore(","))
+                        GeocoderService.SITIOS_FRECUENTES.forEach { sitio ->
+                            val activo = ubicacionActiva.nombre == sitio.nombre
                             SuggestionChip(
                                 onClick = {
-                                    consultaBusqueda = sitio
+                                    consultaBusqueda = sitio.nombre
                                     ubicacionActiva = sitio
+                                    errorBusqueda = null
                                 },
-                                label = { Text(sitio.substringBefore(","), fontSize = 11.sp) },
+                                label = { Text(sitio.nombre, fontSize = 11.sp) },
                                 colors = SuggestionChipDefaults.suggestionChipColors(
                                     containerColor = if (activo) MippciLightBlue.copy(alpha = 0.2f) else SlateSurfaceVariant,
                                     labelColor = TextLight
@@ -613,9 +628,8 @@ private fun PestanaMapa(
                         pautas.forEach { pauta ->
                             Card(
                                 modifier = Modifier.clickable {
-                                    val loc = "${pauta.ubicacion}, Venezuela"
-                                    consultaBusqueda = loc
-                                    ubicacionActiva = loc
+                                    consultaBusqueda = pauta.ubicacion
+                                    ejecutarBusqueda(pauta.ubicacion)
                                 },
                                 colors = CardDefaults.cardColors(containerColor = SlateSurface),
                                 border = BorderStroke(1.dp, SlateSurfaceVariant)
@@ -638,98 +652,90 @@ private fun PestanaMapa(
             }
         }
 
-        // Contenedor interactivo WebView de Google Maps con selector de capa
+        // Mapa interactivo gratuito (Leaflet + CartoDB Voyager / Esri Satélite / OpenTopoMap)
         item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(340.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color.Black)
-                    .border(1.dp, SlateSurfaceVariant, RoundedCornerShape(20.dp))
-            ) {
-                AndroidView(
-                    factory = { ctx ->
-                        WebView(ctx).apply {
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            settings.loadWithOverviewMode = true
-                            settings.useWideViewPort = true
-                            webViewClient = WebViewClient()
-                            loadUrl(urlGoogleMapsEmbed)
-                        }
-                    },
-                    update = { webView -> webView.loadUrl(urlGoogleMapsEmbed) },
-                    modifier = Modifier.fillMaxSize()
-                )
-
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(8.dp)
-                        .background(SlateSurface.copy(alpha = 0.9f), RoundedCornerShape(12.dp))
-                        .border(1.dp, SlateSurfaceVariant, RoundedCornerShape(12.dp))
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    listOf(
-                        Triple("m", Icons.Default.Map, "Estándar"),
-                        Triple("k", Icons.Default.Satellite, "Satélite"),
-                        Triple("p", Icons.Default.Terrain, "Terreno")
-                    ).forEach { (codigo, icono, desc) ->
-                        IconButton(
-                            onClick = { tipoMapa = codigo },
-                            modifier = Modifier
-                                .size(32.dp)
-                                .background(if (tipoMapa == codigo) MippciLightBlue else Color.Transparent, CircleShape)
-                        ) {
-                            Icon(icono, contentDescription = desc, tint = Color.White, modifier = Modifier.size(16.dp))
-                        }
-                    }
-                }
-            }
+            MapaInteractivoGratuito(
+                latitud = ubicacionActiva.lat,
+                longitud = ubicacionActiva.lon,
+                tituloPin = ubicacionActiva.nombre,
+                capaActiva = capaMapa,
+                onCambiarCapa = { capaMapa = it },
+                onTocarMapa = { lat, lon ->
+                    ubicacionActiva = UbicacionGeografica(
+                        nombre = "Punto en mapa",
+                        direccion = "GPS: ${String.format(Locale.US, "%.5f", lat)}, ${String.format(Locale.US, "%.5f", lon)}",
+                        lat = lat,
+                        lon = lon
+                    )
+                },
+                modifier = Modifier.fillMaxWidth().height(360.dp)
+            )
         }
 
-        // Botones para abrir en la app nativa de Google Maps o compartir enlace
+        // Resumen de coordenadas activas y botones para abrir en app de navegación o compartir
         item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        try {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(enlaceCompartirMaps)))
-                        } catch (e: Exception) {
-                            Toast.makeText(context, "No se pudo abrir Google Maps", Toast.LENGTH_SHORT).show()
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = SlateSurface),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = ubicacionActiva.nombre,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = TextLight
+                    )
+                    Text(
+                        text = "${ubicacionActiva.direccion} • GPS: ${String.format(Locale.US, "%.5f", ubicacionActiva.lat)}, ${String.format(Locale.US, "%.5f", ubicacionActiva.lon)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                try {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uriGeoUniversal)))
+                                } catch (e: Exception) {
+                                    try {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(enlaceOpenStreetMap)))
+                                    } catch (_: Exception) {
+                                        Toast.makeText(context, "No se encontró una app de mapas", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = MippciLightBlue),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("NAVEGAR", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MippciLightBlue),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("ABRIR MAPS", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                }
 
-                Button(
-                    onClick = {
-                        try {
-                            val texto = "📍 *UBICACIÓN DE COBERTURA MIPPCI*\n📌 $ubicacionActiva\n🗺️ $enlaceCompartirMaps"
-                            val intent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, texto)
-                            }
-                            context.startActivity(Intent.createChooser(intent, "Compartir ubicación vía..."))
-                        } catch (e: Exception) {
-                            Toast.makeText(context, "Error al compartir enlace", Toast.LENGTH_SHORT).show()
+                        Button(
+                            onClick = {
+                                try {
+                                    val texto = "📍 *UBICACIÓN DE COBERTURA MIPPCI*\n📌 ${ubicacionActiva.nombre}\n🧭 GPS: ${ubicacionActiva.lat}, ${ubicacionActiva.lon}\n🗺️ $enlaceOpenStreetMap"
+                                    val intent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, texto)
+                                    }
+                                    context.startActivity(Intent.createChooser(intent, "Compartir ubicación vía..."))
+                                } catch (e: Exception) {
+                                    Toast.makeText(context, "Error al compartir enlace", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = StatusGreen),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("COMPARTIR LINK", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = StatusGreen),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("COMPARTIR LINK", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
@@ -754,8 +760,7 @@ private fun PestanaMapa(
                         IconButton(
                             onClick = {
                                 val rutaTexto = routePoints.joinToString(" -> ")
-                                val rutaCod = try { URLEncoder.encode(routePoints.joinToString("/"), "UTF-8") } catch (e: Exception) { "" }
-                                val msg = "🚩 *RUTA TÁCTICA MIPPCI*\nPuntos: $rutaTexto\n🗺️ https://www.google.com/maps/dir/$rutaCod"
+                                val msg = "🚩 *RUTA TÁCTICA MIPPCI*\nPuntos: $rutaTexto\n🗺️ Mapa: $enlaceOpenStreetMap"
                                 val intent = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
                                     putExtra(Intent.EXTRA_TEXT, msg)
@@ -777,7 +782,7 @@ private fun PestanaMapa(
                                 colors = CardDefaults.cardColors(containerColor = SlateSurfaceVariant),
                                 modifier = Modifier.clickable {
                                     consultaBusqueda = punto
-                                    ubicacionActiva = "$punto, Caracas, Venezuela"
+                                    ejecutarBusqueda(punto)
                                 }
                             ) {
                                 Text(

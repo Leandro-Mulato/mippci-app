@@ -3,7 +3,6 @@ package com.mippci.transmisiones.ui.screens
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -15,30 +14,26 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.mippci.transmisiones.data.GeocoderService
 import com.mippci.transmisiones.data.MippciConstants
 import com.mippci.transmisiones.data.PautaEntity
+import com.mippci.transmisiones.data.UbicacionGeografica
 import com.mippci.transmisiones.data.UserEntity
+import com.mippci.transmisiones.ui.components.MapaInteractivoGratuito
 import com.mippci.transmisiones.ui.theme.*
+import kotlinx.coroutines.launch
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.abs
 
 /**
  * Diálogos modales utilizados desde el Panel de Coordinación.
@@ -261,69 +256,40 @@ fun DialogoFormularioPauta(
 }
 
 // =============================================================================
-// DIÁLOGO 2: ASISTENTE DE GEORREFERENCIACIÓN PARA PAUTAS
+// DIÁLOGO 2: ASISTENTE DE GEORREFERENCIACIÓN CON MAPA GRATUITO REAL (LEAFLET)
 // =============================================================================
-private data class PuntoReferencia(
-    val nombre: String,
-    val direccion: String,
-    val lat: Double,
-    val lon: Double,
-    val relX: Float,
-    val relY: Float
-)
-
 @Composable
 private fun DialogoGeorreferencia(
     ubicacionInicial: String,
     onDismiss: () -> Unit,
     onUbicacionSeleccionada: (String) -> Unit
 ) {
-    val puntosBase = remember {
-        listOf(
-            PuntoReferencia("Palacio de Miraflores", "Av. Urdaneta, Caracas", 10.5103, -66.9158, 0.30f, 0.40f),
-            PuntoReferencia("Plaza Bolívar", "Casco Histórico, Caracas", 10.5061, -66.9146, 0.35f, 0.50f),
-            PuntoReferencia("Sede UNETI", "Bellas Artes, Caracas", 10.5015, -66.8992, 0.60f, 0.60f),
-            PuntoReferencia("Panteón Nacional", "Av. Panteón, Caracas", 10.5144, -66.9126, 0.42f, 0.22f),
-            PuntoReferencia("Teatro Teresa Carreño", "Los Caobos, Caracas", 10.5002, -66.8981, 0.64f, 0.64f),
-            PuntoReferencia("Sede VTV", "Los Ruices, Caracas", 10.4856, -66.8245, 0.88f, 0.85f),
-            PuntoReferencia("Avenida Bolívar", "Parque Central, Caracas", 10.4998, -66.9015, 0.55f, 0.66f)
-        )
-    }
+    val scope = rememberCoroutineScope()
+    val puntosBase = GeocoderService.SITIOS_FRECUENTES
 
     var puntoSeleccionado by remember {
-        mutableStateOf(puntosBase.find { ubicacionInicial.contains(it.nombre, ignoreCase = true) } ?: puntosBase.first())
+        mutableStateOf(
+            puntosBase.find { ubicacionInicial.contains(it.nombre, ignoreCase = true) } ?: puntosBase.first()
+        )
     }
-    var posicionPin by remember { mutableStateOf(Offset(puntoSeleccionado.relX, puntoSeleccionado.relY)) }
     var filtro by remember { mutableStateOf("") }
+    var capaMapa by remember { mutableStateOf("calles") }
+    var buscando by remember { mutableStateOf(false) }
 
     val puntosFiltrados = remember(filtro) {
-        val coincidencias = puntosBase.filter {
+        puntosBase.filter {
             it.nombre.contains(filtro, ignoreCase = true) || it.direccion.contains(filtro, ignoreCase = true)
-        }
-        if (filtro.isNotBlank() && coincidencias.none { it.nombre.equals(filtro, ignoreCase = true) }) {
-            val h = abs(filtro.hashCode())
-            val personalizado = PuntoReferencia(
-                nombre = filtro.trim(),
-                direccion = "${filtro.trim()}, Venezuela",
-                lat = 10.4 + (h % 100) / 1000.0,
-                lon = -66.8 + (h % 100) / 1000.0,
-                relX = (h % 60 + 20) / 100f,
-                relY = ((h / 2) % 60 + 20) / 100f
-            )
-            listOf(personalizado) + coincidencias
-        } else {
-            coincidencias
         }
     }
 
     Dialog(onDismissRequest = onDismiss) {
         Card(
-            modifier = Modifier.fillMaxWidth().fillMaxHeight(0.85f),
+            modifier = Modifier.fillMaxWidth().fillMaxHeight(0.88f),
             colors = CardDefaults.cardColors(containerColor = SlateSurface),
             shape = RoundedCornerShape(24.dp),
             border = BorderStroke(1.5.dp, MippciLightBlue)
         ) {
-            Column(modifier = Modifier.padding(20.dp).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(modifier = Modifier.padding(20.dp).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -338,91 +304,75 @@ private fun DialogoGeorreferencia(
                     }
                 }
 
-                OutlinedTextField(
-                    value = filtro,
-                    onValueChange = { filtro = it },
-                    placeholder = { Text("Buscar o escribir cualquier ciudad/sitio...", fontSize = 12.sp, color = TextMuted) },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = TextMuted) },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = MippciLightBlue,
-                        unfocusedBorderColor = SlateSurfaceVariant,
-                        focusedTextColor = TextLight,
-                        unfocusedTextColor = TextLight
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                // Esquema interactivo táctil para apuntar coordenadas de referencia
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(170.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFF0F172A))
-                        .border(1.dp, SlateSurfaceVariant, RoundedCornerShape(14.dp))
+                // Buscador conectado a Nominatim (OpenStreetMap gratuito)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Canvas(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .pointerInput(Unit) {
-                                detectTapGestures { offset ->
-                                    val rx = (offset.x / size.width).coerceIn(0.05f, 0.95f)
-                                    val ry = (offset.y / size.height).coerceIn(0.05f, 0.95f)
-                                    posicionPin = Offset(rx, ry)
-                                    val cercano = puntosBase.minByOrNull { (it.relX - rx) * (it.relX - rx) + (it.relY - ry) * (it.relY - ry) }
-                                    if (cercano != null) {
-                                        puntoSeleccionado = cercano.copy(
-                                            lat = 10.5000 + (ry - 0.5) * 0.05,
-                                            lon = -66.9000 + (rx - 0.5) * 0.05,
-                                            relX = rx,
-                                            relY = ry
-                                        )
+                    OutlinedTextField(
+                        value = filtro,
+                        onValueChange = { filtro = it },
+                        placeholder = { Text("Buscar ciudad o dirección...", fontSize = 12.sp, color = TextMuted) },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = TextMuted) },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MippciLightBlue,
+                            unfocusedBorderColor = SlateSurfaceVariant,
+                            focusedTextColor = TextLight,
+                            unfocusedTextColor = TextLight
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = {
+                            if (filtro.isNotBlank()) {
+                                buscando = true
+                                scope.launch {
+                                    val encontrada = GeocoderService.buscarUbicacion(filtro)
+                                    buscando = false
+                                    if (encontrada != null) {
+                                        puntoSeleccionado = encontrada
                                     }
                                 }
                             }
+                        },
+                        enabled = !buscando && filtro.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(containerColor = MippciLightBlue),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.height(52.dp)
                     ) {
-                        val w = size.width
-                        val h = size.height
-                        for (i in 0..8) {
-                            drawLine(Color(0xFF1E293B), Offset(w * i / 8f, 0f), Offset(w * i / 8f, h), 1f)
-                            drawLine(Color(0xFF1E293B), Offset(0f, h * i / 8f), Offset(w, h * i / 8f), 1f)
+                        if (buscando) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
+                        } else {
+                            Text("IR", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                         }
-                        val rio = Path().apply {
-                            moveTo(0f, h * 0.78f)
-                            quadraticTo(w * 0.45f, h * 0.82f, w * 0.65f, h * 0.65f)
-                            lineTo(w, h * 0.55f)
-                        }
-                        drawPath(rio, Color(0xFF1D4ED8), style = Stroke(5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f))))
-                        puntosBase.forEach { p ->
-                            drawCircle(MippciAmber.copy(alpha = 0.25f), 10f, Offset(p.relX * w, p.relY * h))
-                            drawCircle(MippciAmber, 4f, Offset(p.relX * w, p.relY * h))
-                        }
-                        drawCircle(StatusRed, 8f, Offset(posicionPin.x * w, posicionPin.y * h))
-                    }
-
-                    Card(
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp),
-                        colors = CardDefaults.cardColors(containerColor = SlateSurface.copy(alpha = 0.85f)),
-                        shape = RoundedCornerShape(6.dp)
-                    ) {
-                        Text(
-                            text = "GPS: ${String.format(Locale.US, "%.4f", puntoSeleccionado.lat)}, ${String.format(Locale.US, "%.4f", puntoSeleccionado.lon)}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontSize = 9.sp),
-                            color = MippciAmber,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
-                        )
                     }
                 }
+
+                // Mapa interactivo real donde el coordinador puede hacer zoom o tocar cualquier punto
+                MapaInteractivoGratuito(
+                    latitud = puntoSeleccionado.lat,
+                    longitud = puntoSeleccionado.lon,
+                    tituloPin = puntoSeleccionado.nombre,
+                    capaActiva = capaMapa,
+                    onCambiarCapa = { capaMapa = it },
+                    onTocarMapa = { lat, lon ->
+                        puntoSeleccionado = UbicacionGeografica(
+                            nombre = filtro.ifBlank { "Punto seleccionado" },
+                            direccion = "GPS: ${String.format(Locale.US, "%.5f", lat)}, ${String.format(Locale.US, "%.5f", lon)}",
+                            lat = lat,
+                            lon = lon
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth().height(210.dp)
+                )
 
                 LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(puntosFiltrados) { sitio ->
                         val seleccionado = puntoSeleccionado.nombre == sitio.nombre
                         Card(
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                puntoSeleccionado = sitio
-                                posicionPin = Offset(sitio.relX, sitio.relY)
-                            },
+                            modifier = Modifier.fillMaxWidth().clickable { puntoSeleccionado = sitio },
                             colors = CardDefaults.cardColors(containerColor = if (seleccionado) SlateSurfaceVariant else SlateSurface),
                             border = BorderStroke(1.dp, if (seleccionado) MippciLightBlue else Color.Transparent)
                         ) {
