@@ -165,8 +165,8 @@ fun DialogoConfigurarSupabase(
                 OutlinedTextField(
                     value = anonKey,
                     onValueChange = { anonKey = it; mensajeError = null },
-                    label = { Text("Anon Public Key") },
-                    placeholder = { Text("eyJhbGciOiJIUzI1NiIs...", fontSize = 12.sp) },
+                    label = { Text("Publishable / Anon Key") },
+                    placeholder = { Text("sb_publishable_... o eyJhbGci...", fontSize = 12.sp) },
                     maxLines = 3,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = MippciLightBlue,

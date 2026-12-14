@@ -65,12 +65,10 @@ class SupabaseSyncService(private val config: SupabaseConfig) {
                 )
             }
             try {
-                val peticion = Request.Builder()
-                    .url("${credenciales.urlLimpia}/rest/v1/usuarios?select=username&limit=1")
-                    .header("apikey", credenciales.anonKeyLimpia)
-                    .header("Authorization", "Bearer ${credenciales.anonKeyLimpia}")
-                    .get()
-                    .build()
+                val peticion = construirPeticionBase(
+                    urlCompleta = "${credenciales.urlLimpia}/rest/v1/usuarios?select=username&limit=1",
+                    credenciales = credenciales
+                ).get().build()
 
                 clienteHttp.newCall(peticion).execute().use { respuesta ->
                     if (respuesta.isSuccessful) {
@@ -159,10 +157,10 @@ class SupabaseSyncService(private val config: SupabaseConfig) {
         }
 
         try {
-            val peticion = Request.Builder()
-                .url("${credenciales.urlLimpia}/rest/v1/$nombreTabla?select=*")
-                .header("apikey", credenciales.anonKeyLimpia)
-                .header("Authorization", "Bearer ${credenciales.anonKeyLimpia}")
+            val peticion = construirPeticionBase(
+                urlCompleta = "${credenciales.urlLimpia}/rest/v1/$nombreTabla?select=*",
+                credenciales = credenciales
+            )
                 .header("Accept", "application/json")
                 .get()
                 .build()
@@ -213,10 +211,10 @@ class SupabaseSyncService(private val config: SupabaseConfig) {
             val adaptador = moshi.adapter<List<T>>(tipoLista)
             val json = adaptador.toJson(registros)
 
-            val peticion = Request.Builder()
-                .url("${credenciales.urlLimpia}/rest/v1/$nombreTabla?on_conflict=$columnaConflicto")
-                .header("apikey", credenciales.anonKeyLimpia)
-                .header("Authorization", "Bearer ${credenciales.anonKeyLimpia}")
+            val peticion = construirPeticionBase(
+                urlCompleta = "${credenciales.urlLimpia}/rest/v1/$nombreTabla?on_conflict=$columnaConflicto",
+                credenciales = credenciales
+            )
                 .header("Content-Type", "application/json")
                 .header("Prefer", "resolution=merge-duplicates,return=minimal")
                 .post(json.toRequestBody(tipoJson))
@@ -241,6 +239,28 @@ class SupabaseSyncService(private val config: SupabaseConfig) {
             Log.e(TAG, "Error inesperado al subir $nombreTabla", e)
             ResultadoRed.ErrorServidor(0, "Error subiendo $nombreTabla: ${e.localizedMessage}")
         }
+    }
+
+    /**
+     * Construye el encabezado HTTP correcto tanto para las claves modernas de Supabase
+     * (`sb_publishable_...`, que SOLO usan la cabecera `apikey`) como para las claves legacy
+     * JWT (`eyJ...`, que aceptan `apikey` y `Authorization: Bearer`).
+     */
+    private fun construirPeticionBase(
+        urlCompleta: String,
+        credenciales: SupabaseCredentials
+    ): Request.Builder {
+        val clave = credenciales.anonKeyLimpia
+        val builder = Request.Builder()
+            .url(urlCompleta)
+            .header("apikey", clave)
+
+        // Solo agrega Authorization Bearer si la clave tiene formato JWT (3 segmentos separados por punto)
+        val esJwtLegacy = !clave.startsWith("sb_") && clave.count { it == '.' } == 2
+        if (esJwtLegacy) {
+            builder.header("Authorization", "Bearer $clave")
+        }
+        return builder
     }
 
     /**

@@ -113,11 +113,20 @@ CREATE TABLE IF NOT EXISTS public.rutas_cobertura (
 );
 
 -- =============================================================================
--- SEGURIDAD Y PERMISOS DE ACCESO (ROW LEVEL SECURITY)
--- Habilita RLS y define políticas de acceso para la API REST (anon key) usada por el APK.
--- Nota: Si en el futuro migra a Supabase Auth (JWT por usuario), restrinja estas
--- políticas a usuarios autenticados (TO authenticated).
+-- PERMISOS EXPLÍCITOS DE DATA API (POSTGREST) Y ROW LEVEL SECURITY (RLS)
+-- Otorga acceso explícito a los roles `anon` y `authenticated` sobre el esquema public
+-- y habilita RLS con políticas claras para que la app Android sincronice desde el primer momento.
 -- =============================================================================
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+    public.usuarios,
+    public.pautas,
+    public.checklist_items,
+    public.reportes_falla,
+    public.status_logs,
+    public.rutas_cobertura
+TO anon, authenticated;
+
 ALTER TABLE public.usuarios ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.pautas ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.checklist_items ENABLE ROW LEVEL SECURITY;
@@ -126,22 +135,28 @@ ALTER TABLE public.status_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.rutas_cobertura ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "acceso_app_usuarios" ON public.usuarios;
-CREATE POLICY "acceso_app_usuarios" ON public.usuarios FOR ALL USING (true) WITH CHECK (true);
+CREATE POLICY "acceso_app_usuarios" ON public.usuarios
+    FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
 
 DROP POLICY IF EXISTS "acceso_app_pautas" ON public.pautas;
-CREATE POLICY "acceso_app_pautas" ON public.pautas FOR ALL USING (true) WITH CHECK (true);
+CREATE POLICY "acceso_app_pautas" ON public.pautas
+    FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
 
 DROP POLICY IF EXISTS "acceso_app_checklist" ON public.checklist_items;
-CREATE POLICY "acceso_app_checklist" ON public.checklist_items FOR ALL USING (true) WITH CHECK (true);
+CREATE POLICY "acceso_app_checklist" ON public.checklist_items
+    FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
 
 DROP POLICY IF EXISTS "acceso_app_reportes" ON public.reportes_falla;
-CREATE POLICY "acceso_app_reportes" ON public.reportes_falla FOR ALL USING (true) WITH CHECK (true);
+CREATE POLICY "acceso_app_reportes" ON public.reportes_falla
+    FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
 
 DROP POLICY IF EXISTS "acceso_app_status_logs" ON public.status_logs;
-CREATE POLICY "acceso_app_status_logs" ON public.status_logs FOR ALL USING (true) WITH CHECK (true);
+CREATE POLICY "acceso_app_status_logs" ON public.status_logs
+    FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
 
 DROP POLICY IF EXISTS "acceso_app_rutas" ON public.rutas_cobertura;
-CREATE POLICY "acceso_app_rutas" ON public.rutas_cobertura FOR ALL USING (true) WITH CHECK (true);
+CREATE POLICY "acceso_app_rutas" ON public.rutas_cobertura
+    FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
 
 -- =============================================================================
 -- DATOS INICIALES LIMPIOS (SOLO ADMINISTRADORES Y COORDINADORES BASE)
