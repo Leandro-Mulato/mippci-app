@@ -69,7 +69,7 @@ fun LoginScreen(
     }
 
     // Estado del formulario de inicio de sesión
-    var nombreUsuario by remember { mutableStateOf("Alvaro Perez") }
+    var nombreUsuario by remember { mutableStateOf(MippciConstants.USUARIO_ADMIN_DEFECTO) }
     var contrasena by remember { mutableStateOf("") }
     var mostrarContrasena by remember { mutableStateOf(false) }
     var errorLogin by remember { mutableStateOf<String?>(null) }

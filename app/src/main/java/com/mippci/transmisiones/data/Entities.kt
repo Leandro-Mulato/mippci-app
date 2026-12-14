@@ -30,7 +30,7 @@ import com.squareup.moshi.JsonClass
     indices = [Index(value = ["rol"]), Index(value = ["actualizado_en"])]
 )
 data class UserEntity(
-    /** Nombre completo único del funcionario usado para iniciar sesión (ej. "Alvaro Perez"). */
+    /** Nombre único del usuario usado para iniciar sesión (ej. "Administrador"). */
     @PrimaryKey
     @ColumnInfo(name = "username")
     @Json(name = "username")

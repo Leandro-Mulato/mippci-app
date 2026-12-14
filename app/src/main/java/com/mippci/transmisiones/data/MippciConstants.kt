@@ -10,6 +10,9 @@ import java.util.UUID
  */
 object MippciConstants {
 
+    /** Nombre de usuario de la cuenta administradora raíz del sistema. */
+    const val USUARIO_ADMIN_DEFECTO = "Administrador"
+
     /** Marca de tiempo fija utilizada para los registros semilla (inferior a cualquier cambio real). */
     const val TIMESTAMP_SEMILLA = 1700000000000L
 
@@ -40,13 +43,15 @@ object MippciConstants {
 
     /** Roles con acceso al panel de coordinación (creación de pautas, mapa, auditoría y personal). */
     val ROLES_COORDINACION: Set<String> = setOf(
+        "Administrador",
         "Coordinador",
         "Jefe de división",
         "Productor"
     )
 
-    /** Roles con permisos administrativos para aprobar registros, cambiar roles y eliminar personal. */
+    /** Roles con permisos administrativos para crear usuarios, aprobar registros, cambiar roles y eliminar personal. */
     val ROLES_ADMINISTRADORES: Set<String> = setOf(
+        "Administrador",
         "Jefe de división",
         "Coordinador"
     )
@@ -72,17 +77,17 @@ object MippciConstants {
 
     /**
      * Único usuario administrador base del sistema.
-     * Desde esta cuenta el administrador puede crear y asignar roles al resto del personal.
+     * Desde esta cuenta el administrador crea y asigna roles al resto del personal.
      */
     val USUARIOS_BASE: List<UserEntity> = listOf(
         UserEntity(
-            username = "Alvaro Perez",
-            nombre = "Alvaro",
-            apellido = "Perez",
-            cedula = "V-12345678",
-            telefono = "04121111111",
+            username = USUARIO_ADMIN_DEFECTO,
+            nombre = "Administrador",
+            apellido = "Sistema",
+            cedula = "V-00000000",
+            telefono = "04120000000",
             contrasena = "mippci2026",
-            rol = "Jefe de división",
+            rol = "Administrador",
             actualizadoEn = TIMESTAMP_SEMILLA,
             eliminado = false
         )

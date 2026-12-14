@@ -1267,8 +1267,8 @@ private fun TarjetaUsuarioActivo(
                     ) {
                         Text(usuario.rol.uppercase(), color = MippciLightBlue, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
                     }
-                    // Se protege la cuenta del Jefe de División principal para evitar quedarse sin administrador
-                    if (esAdministrador && usuario.username != "Alvaro Perez") {
+                    // Se protege la cuenta raíz "Administrador" para evitar quedarse sin acceso administrativo
+                    if (esAdministrador && usuario.username != MippciConstants.USUARIO_ADMIN_DEFECTO) {
                         IconButton(onClick = onEliminar, modifier = Modifier.size(32.dp)) {
                             Icon(Icons.Default.Delete, contentDescription = "Eliminar", tint = MippciRed, modifier = Modifier.size(18.dp))
                         }
@@ -1276,7 +1276,7 @@ private fun TarjetaUsuarioActivo(
                 }
             }
 
-            if (esAdministrador) {
+            if (esAdministrador && usuario.username != MippciConstants.USUARIO_ADMIN_DEFECTO) {
                 if (editando) {
                     HorizontalDivider(color = SlateSurfaceVariant)
                     Row(

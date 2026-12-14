@@ -165,7 +165,7 @@ CREATE POLICY "acceso_app_rutas" ON public.rutas_cobertura
 -- =============================================================================
 INSERT INTO public.usuarios (username, nombre, apellido, cedula, telefono, contrasena, rol, actualizado_en, eliminado)
 VALUES
-    ('Alvaro Perez', 'Alvaro', 'Perez', 'V-12345678', '04121111111', 'mippci2026', 'Jefe de división', 1700000000000, FALSE)
+    ('Administrador', 'Administrador', 'Sistema', 'V-00000000', '04120000000', 'mippci2026', 'Administrador', 1700000000000, FALSE)
 ON CONFLICT (username) DO NOTHING;
 
 INSERT INTO public.rutas_cobertura (id, puntos_serializados, actualizado_en)

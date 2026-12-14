@@ -18,7 +18,7 @@ Todas las instalaciones del APK se conectan al mismo proyecto **Supabase (Postgr
 
 1. Cree una cuenta gratuita en [https://supabase.com](https://supabase.com) y genere un proyecto nuevo.
 2. En el panel izquierdo, abra **SQL Editor**, pegue el contenido completo de `supabase/schema.sql` y pulse **Run**.
-   - Esto crea las 6 tablas relacionales con claves foráneas, índices, políticas de acceso y el usuario administrador único (`Alvaro Perez`).
+   - Esto crea las 6 tablas relacionales con claves foráneas, índices, políticas de acceso y el usuario administrador único (`Administrador`).
 3. Vaya a **Project Settings → API** y copie:
    - **Project URL** (ejemplo: `https://xxxxxx.supabase.co`)
    - **anon public key**
@@ -34,7 +34,7 @@ A partir de esta única cuenta, el administrador crea al resto del personal y as
 
 | Usuario | Rol | Contraseña inicial |
 |---|---|---|
-| `Alvaro Perez` | Jefe de división | `mippci2026` |
+| `Administrador` | Administrador | `mippci2026` |
 
 ---
 
