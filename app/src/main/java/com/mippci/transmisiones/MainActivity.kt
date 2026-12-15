@@ -20,7 +20,9 @@ import androidx.lifecycle.ViewModelProvider
 import com.mippci.transmisiones.data.AppDatabase
 import com.mippci.transmisiones.data.MippciConstants
 import com.mippci.transmisiones.data.NotificacionPautaHelper
+import com.mippci.transmisiones.data.PautaBackgroundSyncService
 import com.mippci.transmisiones.data.PautaRepository
+import com.mippci.transmisiones.data.SesionManager
 import com.mippci.transmisiones.data.SupabaseConfig
 import com.mippci.transmisiones.data.SupabaseSyncService
 import com.mippci.transmisiones.ui.screens.CoordinatorDashboard
@@ -56,11 +58,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        // Ensamblaje de dependencias de la capa de datos (offline-first + nube Supabase + notificaciones)
+        // Ensamblaje de dependencias de la capa de datos (offline-first + Supabase + sesión persistente + notificaciones)
         val baseDeDatos = AppDatabase.obtenerBaseDeDatos(this)
         val supabaseConfig = SupabaseConfig(this)
         val syncService = SupabaseSyncService(supabaseConfig)
         val notificacionHelper = NotificacionPautaHelper(this)
+        val sesionManager = SesionManager(this)
         val repository = PautaRepository(
             dao = baseDeDatos.pautaDao(),
             supabaseConfig = supabaseConfig,
@@ -68,7 +71,17 @@ class MainActivity : ComponentActivity() {
         )
 
         // Creación del ViewModel principal usando su Factory
-        val factory = MippciViewModelFactory(repository, notificacionHelper)
+        val factory = MippciViewModelFactory(
+            repository = repository,
+            notificacionHelper = notificacionHelper,
+            sesionManager = sesionManager,
+            onProgramarSyncSegundoPlano = {
+                PautaBackgroundSyncService.programarSincronizacionPeriodica(applicationContext)
+            },
+            onCancelarSyncSegundoPlano = {
+                PautaBackgroundSyncService.cancelar(applicationContext)
+            }
+        )
         val viewModel = ViewModelProvider(this, factory)[MippciViewModel::class.java]
         viewModelRef = viewModel
 
@@ -131,5 +144,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** Al minimizar o salir de la app, programa una revisión en segundo plano para seguir recibiendo avisos de pautas. */
+    override fun onStop() {
+        super.onStop()
+        PautaBackgroundSyncService.programarRevisionRapida(applicationContext)
     }
 }

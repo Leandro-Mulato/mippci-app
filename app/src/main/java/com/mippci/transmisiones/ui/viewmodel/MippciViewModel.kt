@@ -22,7 +22,10 @@ import java.util.Locale
 @OptIn(ExperimentalCoroutinesApi::class)
 class MippciViewModel(
     private val repository: PautaRepository,
-    private val notificacionHelper: NotificacionPautaHelper? = null
+    private val notificacionHelper: NotificacionPautaHelper? = null,
+    private val sesionManager: SesionManager? = null,
+    private val onProgramarSyncSegundoPlano: (() -> Unit)? = null,
+    private val onCancelarSyncSegundoPlano: (() -> Unit)? = null
 ) : ViewModel() {
 
     // =========================================================================
@@ -75,15 +78,17 @@ class MippciViewModel(
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
     // =========================================================================
-    // SECCIÓN 3: ESTADO DE SESIÓN, NAVEGACIÓN Y CONSOLA DEL BOT MASTER
+    // SECCIÓN 3: ESTADO DE SESIÓN PERSISTENTE, NAVEGACIÓN Y CONSOLA DEL BOT
     // =========================================================================
 
-    /** Rol del funcionario autenticado actualmente (`null` cuando no hay sesión iniciada). */
-    private val _currentUserRole = MutableStateFlow<String?>(null)
+    private val sesionInicial = sesionManager?.obtenerSesion()
+
+    /** Rol del funcionario autenticado actualmente (se restaura automáticamente si había sesión guardada). */
+    private val _currentUserRole = MutableStateFlow<String?>(sesionInicial?.rol)
     val currentUserRole: StateFlow<String?> = _currentUserRole.asStateFlow()
 
-    /** Nombre completo del funcionario autenticado actualmente. */
-    private val _currentUserName = MutableStateFlow("")
+    /** Nombre completo del funcionario autenticado actualmente (persistido hasta cerrar sesión). */
+    private val _currentUserName = MutableStateFlow(sesionInicial?.username.orEmpty())
     val currentUserName: StateFlow<String> = _currentUserName.asStateFlow()
 
     /** UUID de la pauta abierta en detalle por un técnico de campo (`null` en el listado). */
@@ -115,10 +120,15 @@ class MippciViewModel(
             // 1. Asegura el usuario administrador base y la ruta inicial si es el primer arranque
             repository.asegurarDatosBase()
 
+            // Si ya había sesión guardada en el teléfono, mantiene activo el servicio en segundo plano
+            if (sesionInicial != null) {
+                onProgramarSyncSegundoPlano?.invoke()
+            }
+
             // 2. Ejecuta la primera sincronización completa al abrir la aplicación
             sincronizarConNube(silenciosa = true)
 
-            // 3. Mantiene los APKs sincronizados automáticamente cada 4 segundos en segundo plano
+            // 3. Mantiene los APKs sincronizados automáticamente cada 4 segundos mientras la app está activa
             while (true) {
                 delay(INTERVALO_SYNC_MS)
                 if (repository.supabaseConfig.estaConfigurada()) {
@@ -134,6 +144,24 @@ class MippciViewModel(
                 usuario to listaPautas
             }.collect { (usuario, listaPautas) ->
                 verificarYNotificarPautas(usuario, listaPautas)
+            }
+        }
+
+        // 5. Mantiene sincronizado el rol de la sesión persistida (si el admin cambia el cargo
+        //    o da de baja al usuario desde otro teléfono, el cambio se refleja automáticamente).
+        viewModelScope.launch {
+            repository.usuariosActivos.collect { usuarios ->
+                val usuarioActual = _currentUserName.value
+                if (usuarioActual.isNotBlank() && usuarios.isNotEmpty()) {
+                    val registro = usuarios.find { it.username.equals(usuarioActual, ignoreCase = true) }
+                    if (registro == null || registro.rol == "Pendiente") {
+                        // La cuenta fue eliminada o suspendida desde otro dispositivo -> cerrar sesión
+                        cerrarSesion()
+                    } else if (registro.rol != _currentUserRole.value) {
+                        _currentUserRole.value = registro.rol
+                        sesionManager?.actualizarRol(registro.rol)
+                    }
+                }
             }
         }
     }
@@ -185,6 +213,8 @@ class MippciViewModel(
                 else -> {
                     _currentUserRole.value = usuario.rol
                     _currentUserName.value = usuario.username
+                    sesionManager?.guardarSesion(usuario.username, usuario.rol)
+                    onProgramarSyncSegundoPlano?.invoke()
                     agregarNotificacionBot("🔐 Sesión Iniciada: '${usuario.username}' accedió con el rol [${usuario.rol}].")
                     sincronizarConNube(silenciosa = true)
                     onExito()
@@ -356,13 +386,17 @@ class MippciViewModel(
         }
     }
 
-    /** Cierra la sesión activa y limpia la selección actual. */
+    /** Cierra la sesión activa explícitamente, borra la persistencia local y detiene el servicio en segundo plano. */
     fun cerrarSesion() {
         val usuarioAnterior = _currentUserName.value
         _currentUserRole.value = null
         _currentUserName.value = ""
         _selectedPautaId.value = null
-        agregarNotificacionBot("🔓 Sesión Cerrada: '$usuarioAnterior' salió del sistema.")
+        sesionManager?.limpiarSesion()
+        onCancelarSyncSegundoPlano?.invoke()
+        if (usuarioAnterior.isNotBlank()) {
+            agregarNotificacionBot("🔓 Sesión Cerrada: '$usuarioAnterior' salió del sistema.")
+        }
     }
 
     // =========================================================================
@@ -620,16 +654,25 @@ class MippciViewModel(
 }
 
 /**
- * Fábrica para instanciar [MippciViewModel] inyectándole el [PautaRepository] y el [NotificacionPautaHelper].
+ * Fábrica para instanciar [MippciViewModel] inyectándole sus dependencias de datos, sesión y notificaciones.
  */
 class MippciViewModelFactory(
     private val repository: PautaRepository,
-    private val notificacionHelper: NotificacionPautaHelper? = null
+    private val notificacionHelper: NotificacionPautaHelper? = null,
+    private val sesionManager: SesionManager? = null,
+    private val onProgramarSyncSegundoPlano: (() -> Unit)? = null,
+    private val onCancelarSyncSegundoPlano: (() -> Unit)? = null
 ) : ViewModelProvider.Factory {
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(MippciViewModel::class.java)) {
             @Suppress("UNCHECKED_CAST")
-            return MippciViewModel(repository, notificacionHelper) as T
+            return MippciViewModel(
+                repository = repository,
+                notificacionHelper = notificacionHelper,
+                sesionManager = sesionManager,
+                onProgramarSyncSegundoPlano = onProgramarSyncSegundoPlano,
+                onCancelarSyncSegundoPlano = onCancelarSyncSegundoPlano
+            ) as T
         }
         throw IllegalArgumentException("Clase ViewModel desconocida: ${modelClass.name}")
     }

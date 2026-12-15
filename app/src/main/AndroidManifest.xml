@@ -41,5 +41,11 @@
             </intent-filter>
         </activity>
 
+        <!-- Servicio nativo en segundo plano para notificar pautas nuevas incluso con la app cerrada -->
+        <service
+            android:name=".data.PautaBackgroundSyncService"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
+
     </application>
 </manifest>
