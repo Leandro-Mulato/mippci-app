@@ -1,0 +1,25 @@
+# Configuración de atributos Git y detección de lenguajes (GitHub Linguist)
+
+# Archivos binarios (evita análisis innecesario de paquetes compilados)
+*.apk binary
+*.jar binary
+*.webp binary
+*.png binary
+
+# Normalización de saltos de línea para scripts multiplataforma
+*.sh text eol=lf
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+
+# Detección explícita de lenguajes del proyecto para estadísticas de GitHub
+*.kt linguist-detectable=true
+*.kts linguist-detectable=true
+*.java linguist-detectable=true
+*.js linguist-detectable=true
+*.css linguist-detectable=true
+*.html linguist-detectable=true
+*.py linguist-detectable=true
+*.pgsql linguist-detectable=true
+*.sql linguist-detectable=true
+*.ps1 linguist-detectable=true
+*.sh linguist-detectable=true
