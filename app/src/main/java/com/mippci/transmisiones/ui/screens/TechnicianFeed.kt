@@ -19,16 +19,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mippci.transmisiones.data.PautaEntity
 import com.mippci.transmisiones.ui.components.DialogoConfigurarSupabase
+import com.mippci.transmisiones.ui.components.DialogoReportarIncidencia
 import com.mippci.transmisiones.ui.components.IndicadorEstadoNube
 import com.mippci.transmisiones.ui.theme.*
 import com.mippci.transmisiones.ui.viewmodel.MippciViewModel
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Pantalla de cronograma diario para el personal técnico en campo.
  *
  * Muestra las pautas sincronizadas desde Supabase y almacenadas localmente en Room para consulta
- * incluso sin conexión. Permite forzar sincronización manual y abrir el detalle de cada pauta.
+ * incluso sin conexión. Incluye acceso directo para abrir cada ficha técnica, reportar incidencias
+ * en 1 toque y consultar las incidencias registradas.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -39,12 +46,19 @@ fun TechnicianFeed(
     modifier: Modifier = Modifier
 ) {
     val pautas by viewModel.pautas.collectAsState()
+    val reportes by viewModel.reportesFalla.collectAsState()
     val nombreUsuario by viewModel.currentUserName.collectAsState()
     val rolUsuario by viewModel.currentUserRole.collectAsState()
     val refrescando by viewModel.isRefreshing.collectAsState()
     val estadoSync by viewModel.estadoSync.collectAsState()
     val mensajeSync by viewModel.mensajeSync.collectAsState()
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
     var mostrarDialogoNube by remember { mutableStateOf(false) }
+    var mostrarDialogoIncidencia by remember { mutableStateOf(false) }
+    var pautaParaIncidencia by remember { mutableStateOf<PautaEntity?>(null) }
 
     Scaffold(
         topBar = {
@@ -68,7 +82,6 @@ fun TechnicianFeed(
                     }
                 },
                 actions = {
-                    // Indicador de estado de la nube (tocar para configurar o revisar conexión)
                     IndicadorEstadoNube(
                         estado = estadoSync,
                         onClick = { mostrarDialogoNube = true }
@@ -93,6 +106,23 @@ fun TechnicianFeed(
                 )
             )
         },
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        floatingActionButton = {
+            // Botón flotante visible en todo momento para reportar fallas desde campo
+            if (pautas.isNotEmpty()) {
+                ExtendedFloatingActionButton(
+                    onClick = {
+                        pautaParaIncidencia = null
+                        mostrarDialogoIncidencia = true
+                    },
+                    icon = { Icon(Icons.Default.Warning, contentDescription = null) },
+                    text = { Text("REPORTAR INCIDENCIA", fontWeight = FontWeight.Bold, fontSize = 12.sp) },
+                    containerColor = StatusRed,
+                    contentColor = Color.White,
+                    modifier = Modifier.testTag("tech_report_incident_fab")
+                )
+            }
+        },
         containerColor = SlateBackground,
         modifier = modifier
     ) { innerPadding ->
@@ -102,7 +132,6 @@ fun TechnicianFeed(
                 .padding(innerPadding)
         ) {
             if (pautas.isEmpty()) {
-                // Estado vacío cuando aún no se han registrado pautas en la base de datos
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -116,10 +145,10 @@ fun TechnicianFeed(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 92.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    // Banner informativo sobre el funcionamiento offline-first + nube
+                    // Banner informativo sobre respaldo offline y sincronización
                     item {
                         Card(
                             modifier = Modifier.fillMaxWidth(),
@@ -138,7 +167,7 @@ fun TechnicianFeed(
                                         color = StatusGreenLight
                                     )
                                     Text(
-                                        text = "Sus actualizaciones se guardan localmente y se sincronizan automáticamente con los demás dispositivos.",
+                                        text = "Toque una pauta para ver parámetros satelitales/checklist o reporte incidencias directamente.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = TextMuted
                                     )
@@ -147,7 +176,7 @@ fun TechnicianFeed(
                         }
                     }
 
-                    // Listado de pautas de transmisión disponibles
+                    // Listado de pautas de transmisión con acciones directas
                     items(pautas, key = { it.id }) { pauta ->
                         Card(
                             modifier = Modifier
@@ -156,7 +185,10 @@ fun TechnicianFeed(
                                 .testTag("pauta_item_${pauta.id}"),
                             colors = CardDefaults.cardColors(containerColor = SlateSurface),
                             shape = RoundedCornerShape(20.dp),
-                            border = BorderStroke(1.dp, SlateSurfaceVariant)
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (pauta.estado == "Falla") StatusRed.copy(alpha = 0.7f) else SlateSurfaceVariant
+                            )
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Row(
@@ -164,7 +196,6 @@ fun TechnicianFeed(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    // Etiqueta de estado operativo con color semántico
                                     Surface(
                                         color = when (pauta.estado) {
                                             "En Vivo" -> MippciRed
@@ -195,7 +226,6 @@ fun TechnicianFeed(
                                 }
 
                                 Spacer(modifier = Modifier.height(10.dp))
-
                                 Text(
                                     text = pauta.titulo,
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
@@ -240,13 +270,90 @@ fun TechnicianFeed(
                                         )
                                     }
                                 }
+
+                                Spacer(modifier = Modifier.height(12.dp))
+
+                                // Botones rápidos visibles directamente en cada tarjeta
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { onSelectPauta(pauta.id) },
+                                        border = BorderStroke(1.dp, MippciLightBlue.copy(alpha = 0.6f)),
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        modifier = Modifier.weight(1f).height(38.dp)
+                                    ) {
+                                        Text("ABRIR FICHA", color = MippciLightBlue, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                    }
+
+                                    Button(
+                                        onClick = {
+                                            pautaParaIncidencia = pauta
+                                            mostrarDialogoIncidencia = true
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = StatusRed.copy(alpha = 0.9f)),
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        modifier = Modifier.weight(1.2f).height(38.dp)
+                                    ) {
+                                        Icon(Icons.Default.Warning, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("INCIDENCIA", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Sección de incidencias reportadas recientes para confirmar que llegaron a la nube
+                    if (reportes.isNotEmpty()) {
+                        item {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "INCIDENCIAS REPORTADAS (${reportes.size})",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.sp
+                                ),
+                                color = StatusRed
+                            )
+                        }
+
+                        items(reportes.take(10), key = { it.id }) { reporte ->
+                            val hora = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(Date(reporte.timestamp))
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(containerColor = SlateSurface),
+                                border = BorderStroke(1.dp, StatusRed.copy(alpha = 0.35f)),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = reporte.pautaTitulo,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = TextLight,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(hora, style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                                    }
+                                    Text("⚠️ ${reporte.comentario}", style = MaterialTheme.typography.bodySmall, color = MippciAmber)
+                                    Text("Reportó: ${reporte.usuario}", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // Capa de carga cuando el usuario solicita refrescar manualmente
             if (refrescando) {
                 Box(
                     modifier = Modifier
@@ -258,6 +365,22 @@ fun TechnicianFeed(
                 }
             }
         }
+    }
+
+    // Modal para registrar una incidencia técnica sincronizada con coordinación
+    if (mostrarDialogoIncidencia) {
+        DialogoReportarIncidencia(
+            pautasDisponibles = pautas,
+            pautaPreseleccionada = pautaParaIncidencia,
+            onDismiss = { mostrarDialogoIncidencia = false },
+            onEnviarIncidencia = { pautaId, comentario ->
+                viewModel.reportarFalla(pautaId, comentario)
+                mostrarDialogoIncidencia = false
+                scope.launch {
+                    snackbarHostState.showSnackbar("Incidencia reportada y sincronizada con coordinación.")
+                }
+            }
+        )
     }
 
     if (mostrarDialogoNube) {

@@ -24,9 +24,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.mippci.transmisiones.ui.components.DialogoReportarIncidencia
 import com.mippci.transmisiones.ui.theme.*
 import com.mippci.transmisiones.ui.viewmodel.MippciViewModel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Pantalla de detalle operativo de una pauta para el técnico en campo.
@@ -57,6 +59,8 @@ fun TechnicianDetailScreen(
     var cifrandoM5 by remember { mutableStateOf(false) }
     var progresoCifrado by remember { mutableStateOf(0f) }
     var textoEtapaCifrado by remember { mutableStateOf("") }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
 
     // Secuencia guiada de activación de cifrado Módulo 5 (AES-256)
     LaunchedEffect(cifrandoM5) {
@@ -116,6 +120,7 @@ fun TechnicianDetailScreen(
                 )
             )
         },
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         containerColor = SlateBackground,
         modifier = modifier
     ) { innerPadding ->
@@ -330,6 +335,18 @@ fun TechnicianDetailScreen(
                                 modifier = Modifier.weight(0.9f).testTag("status_falla_button")
                             )
                         }
+
+                        // Botón destacado de ancho completo para reportar incidencias de forma clara
+                        Button(
+                            onClick = { mostrarDialogoFalla = true },
+                            colors = ButtonDefaults.buttonColors(containerColor = StatusRed),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().height(44.dp)
+                        ) {
+                            Icon(Icons.Default.Warning, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("REPORTAR INCIDENCIA TÉCNICA", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
                     }
                 }
             }
@@ -428,13 +445,18 @@ fun TechnicianDetailScreen(
         }
     }
 
-    // Modal para registrar incidencia técnica de hardware
+    // Modal reutilizable para registrar incidencia técnica de hardware
     if (mostrarDialogoFalla) {
-        DialogoReporteFalla(
+        DialogoReportarIncidencia(
+            pautasDisponibles = pautas,
+            pautaPreseleccionada = pauta,
             onDismiss = { mostrarDialogoFalla = false },
-            onConfirm = { comentario ->
-                viewModel.reportarFalla(pauta.id, comentario)
+            onEnviarIncidencia = { pautaIdSeleccionada, comentario ->
+                viewModel.reportarFalla(pautaIdSeleccionada, comentario)
                 mostrarDialogoFalla = false
+                scope.launch {
+                    snackbarHostState.showSnackbar("Incidencia enviada y sincronizada con coordinación.")
+                }
             }
         )
     }
@@ -543,65 +565,6 @@ private fun ParametroSatelital(etiqueta: String, valor: String, modifier: Modifi
     Column(modifier = modifier, horizontalAlignment = Alignment.Start) {
         Text(text = etiqueta.uppercase(), style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = TextMuted)
         Text(text = valor.ifBlank { "-" }, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = MippciAmber)
-    }
-}
-
-/** Diálogo modal para redactar y enviar un reporte de falla técnica a coordinación. */
-@Composable
-private fun DialogoReporteFalla(
-    onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit
-) {
-    var comentario by remember { mutableStateOf("") }
-
-    Dialog(onDismissRequest = onDismiss) {
-        Card(
-            modifier = Modifier.fillMaxWidth(0.95f),
-            colors = CardDefaults.cardColors(containerColor = SlateSurface),
-            shape = RoundedCornerShape(24.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Text(
-                    text = "REPORTE DE INCIDENCIA TÉCNICA",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = StatusRed
-                )
-                Text(
-                    text = "Describa la falla de equipo o insumo faltante. El reporte se sincronizará de inmediato con la coordinación central.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextMuted
-                )
-                OutlinedTextField(
-                    value = comentario,
-                    onValueChange = { comentario = it },
-                    placeholder = { Text("Ej. Falta batería de cámara 2, cable coaxial dañado...", fontSize = 12.sp) },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = StatusRed,
-                        unfocusedBorderColor = SlateSurfaceVariant,
-                        focusedTextColor = TextLight,
-                        unfocusedTextColor = TextLight
-                    ),
-                    modifier = Modifier.fillMaxWidth().height(100.dp).testTag("hardware_report_comment")
-                )
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss) {
-                        Text("CANCELAR", color = TextMuted)
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                        onClick = { if (comentario.isNotBlank()) onConfirm(comentario.trim()) },
-                        colors = ButtonDefaults.buttonColors(containerColor = StatusRed),
-                        enabled = comentario.isNotBlank(),
-                        modifier = Modifier.testTag("confirm_failure_button")
-                    ) {
-                        Text("ENVIAR REPORTE", color = Color.White, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
     }
 }
 

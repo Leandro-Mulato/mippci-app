@@ -32,6 +32,7 @@ import com.mippci.transmisiones.data.StatusLogEntity
 import com.mippci.transmisiones.data.UbicacionGeografica
 import com.mippci.transmisiones.data.UserEntity
 import com.mippci.transmisiones.ui.components.DialogoConfigurarSupabase
+import com.mippci.transmisiones.ui.components.DialogoReportarIncidencia
 import com.mippci.transmisiones.ui.components.IndicadorEstadoNube
 import com.mippci.transmisiones.ui.components.MapaInteractivoGratuito
 import com.mippci.transmisiones.ui.theme.*
@@ -74,6 +75,7 @@ fun CoordinatorDashboard(
     var pestanaActiva by remember { mutableStateOf("pautas") }
     var mostrarCrearPauta by remember { mutableStateOf(false) }
     var mostrarCrearUsuario by remember { mutableStateOf(false) }
+    var mostrarReportarIncidencia by remember { mutableStateOf(false) }
     var pautaEnEdicion by remember { mutableStateOf<PautaEntity?>(null) }
     var pautaAConvocar by remember { mutableStateOf<PautaEntity?>(null) }
     var mostrarDialogoNube by remember { mutableStateOf(false) }
@@ -216,7 +218,9 @@ fun CoordinatorDashboard(
                 )
                 "audit" -> PestanaAuditoria(
                     reportes = reportes,
-                    statusLogs = statusLogs
+                    statusLogs = statusLogs,
+                    hayPautas = pautas.isNotEmpty(),
+                    onReportarIncidenciaClick = { mostrarReportarIncidencia = true }
                 )
                 "bot" -> PestanaBot(botLogs = botLogs)
                 "personal" -> PestanaPersonal(
@@ -297,6 +301,19 @@ fun CoordinatorDashboard(
                     },
                     onError = onError
                 )
+            }
+        )
+    }
+
+    // Diálogo para reportar una incidencia también desde el panel de coordinación
+    if (mostrarReportarIncidencia) {
+        DialogoReportarIncidencia(
+            pautasDisponibles = pautas,
+            pautaPreseleccionada = null,
+            onDismiss = { mostrarReportarIncidencia = false },
+            onEnviarIncidencia = { pautaId, comentario ->
+                viewModel.reportarFalla(pautaId, comentario)
+                mostrarReportarIncidencia = false
             }
         )
     }
@@ -850,17 +867,38 @@ private fun PestanaMapa(
 @Composable
 private fun PestanaAuditoria(
     reportes: List<ReporteFallaEntity>,
-    statusLogs: List<StatusLogEntity>
+    statusLogs: List<StatusLogEntity>,
+    hayPautas: Boolean,
+    onReportarIncidenciaClick: () -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(
-            text = "AUDITORÍA OPERATIVA SINCRONIZADA (MÓDULO 6)",
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.sp),
-            color = MippciLightBlue
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "AUDITORÍA OPERATIVA",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.sp),
+                color = MippciLightBlue
+            )
+            if (hayPautas) {
+                Button(
+                    onClick = onReportarIncidenciaClick,
+                    colors = ButtonDefaults.buttonColors(containerColor = StatusRed),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.height(34.dp)
+                ) {
+                    Icon(Icons.Default.Warning, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("REPORTAR INCIDENCIA", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                }
+            }
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth().weight(1f),
