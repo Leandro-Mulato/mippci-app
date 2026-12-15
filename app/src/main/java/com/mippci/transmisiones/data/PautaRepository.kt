@@ -57,6 +57,9 @@ class PautaRepository(
     /** Lista reactiva de pautas activas (excluye eliminadas). */
     val pautasActivas: Flow<List<PautaEntity>> = dao.observarPautasActivas()
 
+    /** Historial completo de pautas (incluye activas, finalizadas y eliminadas) para auditoría. */
+    val historialCompletoPautas: Flow<List<PautaEntity>> = dao.observarHistorialCompletoPautas()
+
     /** Lista reactiva de reportes de falla técnica. */
     val reportesFalla: Flow<List<ReporteFallaEntity>> = dao.observarReportesFalla()
 

@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.sp
 import com.mippci.transmisiones.data.PautaEntity
 import com.mippci.transmisiones.ui.components.DialogoConfigurarSupabase
 import com.mippci.transmisiones.ui.components.DialogoReportarIncidencia
+import com.mippci.transmisiones.ui.components.HistorialPautasView
 import com.mippci.transmisiones.ui.components.IndicadorEstadoNube
 import com.mippci.transmisiones.ui.theme.*
 import com.mippci.transmisiones.ui.viewmodel.MippciViewModel
@@ -46,6 +47,8 @@ fun TechnicianFeed(
     modifier: Modifier = Modifier
 ) {
     val pautas by viewModel.pautas.collectAsState()
+    val historialPautas by viewModel.historialPautas.collectAsState()
+    val statusLogs by viewModel.statusLogs.collectAsState()
     val reportes by viewModel.reportesFalla.collectAsState()
     val nombreUsuario by viewModel.currentUserName.collectAsState()
     val rolUsuario by viewModel.currentUserRole.collectAsState()
@@ -56,9 +59,18 @@ fun TechnicianFeed(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
+    var pestanaActiva by remember { mutableStateOf("cronograma") } // "cronograma" o "historial"
     var mostrarDialogoNube by remember { mutableStateOf(false) }
     var mostrarDialogoIncidencia by remember { mutableStateOf(false) }
     var pautaParaIncidencia by remember { mutableStateOf<PautaEntity?>(null) }
+
+    val coloresNav = NavigationBarItemDefaults.colors(
+        selectedIconColor = Color.Black,
+        selectedTextColor = MippciAmber,
+        indicatorColor = MippciAmber,
+        unselectedIconColor = TextMuted,
+        unselectedTextColor = TextMuted
+    )
 
     Scaffold(
         topBar = {
@@ -66,7 +78,7 @@ fun TechnicianFeed(
                 title = {
                     Column {
                         Text(
-                            text = "MI CRONOGRAMA",
+                            text = if (pestanaActiva == "historial") "HISTORIAL DE PAUTAS" else "MI CRONOGRAMA",
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Black,
                                 letterSpacing = 1.sp
@@ -107,9 +119,27 @@ fun TechnicianFeed(
             )
         },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        bottomBar = {
+            NavigationBar(containerColor = SlateSurface, tonalElevation = 8.dp) {
+                NavigationBarItem(
+                    selected = pestanaActiva == "cronograma",
+                    onClick = { pestanaActiva = "cronograma" },
+                    icon = { Icon(Icons.Default.EventNote, contentDescription = "Cronograma") },
+                    label = { Text("Cronograma") },
+                    colors = coloresNav
+                )
+                NavigationBarItem(
+                    selected = pestanaActiva == "historial",
+                    onClick = { pestanaActiva = "historial" },
+                    icon = { Icon(Icons.Default.History, contentDescription = "Historial") },
+                    label = { Text("Historial") },
+                    colors = coloresNav
+                )
+            }
+        },
         floatingActionButton = {
-            // Botón flotante visible en todo momento para reportar fallas desde campo
-            if (pautas.isNotEmpty()) {
+            // Botón flotante visible en el cronograma para reportar fallas desde campo
+            if (pestanaActiva == "cronograma" && pautas.isNotEmpty()) {
                 ExtendedFloatingActionButton(
                     onClick = {
                         pautaParaIncidencia = null
@@ -131,7 +161,15 @@ fun TechnicianFeed(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            if (pautas.isEmpty()) {
+            if (pestanaActiva == "historial") {
+                HistorialPautasView(
+                    pautasHistorial = historialPautas,
+                    statusLogs = statusLogs,
+                    reportesFalla = reportes,
+                    onAbrirPauta = onSelectPauta,
+                    modifier = Modifier.padding(16.dp)
+                )
+            } else if (pautas.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,

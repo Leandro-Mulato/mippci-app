@@ -30,6 +30,10 @@ class MippciViewModel(private val repository: PautaRepository) : ViewModel() {
     val pautas: StateFlow<List<PautaEntity>> = repository.pautasActivas
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /** Historial completo de todas las pautas registradas (activas, finalizadas y eliminadas). */
+    val historialPautas: StateFlow<List<PautaEntity>> = repository.historialCompletoPautas
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     /** Lista reactiva de reportes de incidencias de hardware en campo. */
     val reportesFalla: StateFlow<List<ReporteFallaEntity>> = repository.reportesFalla
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())

@@ -25,6 +25,10 @@ interface PautaDao {
     @Query("SELECT * FROM pautas WHERE eliminado = 0 ORDER BY actualizado_en DESC")
     fun observarPautasActivas(): Flow<List<PautaEntity>>
 
+    /** Observa el historial completo de pautas (activas, finalizadas y eliminadas) para consulta histórica. */
+    @Query("SELECT * FROM pautas ORDER BY actualizado_en DESC")
+    fun observarHistorialCompletoPautas(): Flow<List<PautaEntity>>
+
     /** Obtiene todas las pautas (incluidas las marcadas como eliminadas) para sincronizar con la nube. */
     @Query("SELECT * FROM pautas")
     suspend fun obtenerTodasPautasParaSync(): List<PautaEntity>

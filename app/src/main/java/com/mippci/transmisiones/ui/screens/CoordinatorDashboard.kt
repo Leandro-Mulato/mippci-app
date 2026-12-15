@@ -33,6 +33,7 @@ import com.mippci.transmisiones.data.UbicacionGeografica
 import com.mippci.transmisiones.data.UserEntity
 import com.mippci.transmisiones.ui.components.DialogoConfigurarSupabase
 import com.mippci.transmisiones.ui.components.DialogoReportarIncidencia
+import com.mippci.transmisiones.ui.components.HistorialPautasView
 import com.mippci.transmisiones.ui.components.IndicadorEstadoNube
 import com.mippci.transmisiones.ui.components.MapaInteractivoGratuito
 import com.mippci.transmisiones.ui.theme.*
@@ -61,6 +62,7 @@ fun CoordinatorDashboard(
     modifier: Modifier = Modifier
 ) {
     val pautas by viewModel.pautas.collectAsState()
+    val historialPautas by viewModel.historialPautas.collectAsState()
     val reportes by viewModel.reportesFalla.collectAsState()
     val statusLogs by viewModel.statusLogs.collectAsState()
     val botLogs by viewModel.botNotifications.collectAsState()
@@ -209,6 +211,7 @@ fun CoordinatorDashboard(
                     pautas = pautas,
                     onEliminar = { viewModel.eliminarPauta(it) },
                     onEditar = { pautaEnEdicion = it },
+                    onFinalizar = { viewModel.actualizarEstadoPauta(it.id, "Finalizada") },
                     onConvocar = { pautaAConvocar = it }
                 )
                 "map" -> PestanaMapa(
@@ -217,6 +220,7 @@ fun CoordinatorDashboard(
                     onActualizarRuta = { viewModel.actualizarPuntosRuta(it) }
                 )
                 "audit" -> PestanaAuditoria(
+                    pautasHistorial = historialPautas,
                     reportes = reportes,
                     statusLogs = statusLogs,
                     hayPautas = pautas.isNotEmpty(),
@@ -339,6 +343,7 @@ private fun PestanaPautas(
     pautas: List<PautaEntity>,
     onEliminar: (PautaEntity) -> Unit,
     onEditar: (PautaEntity) -> Unit,
+    onFinalizar: (PautaEntity) -> Unit,
     onConvocar: (PautaEntity) -> Unit
 ) {
     if (pautas.isEmpty()) {
@@ -417,8 +422,13 @@ private fun PestanaPautas(
                             }
                         }
 
-                        // Botones de editar y eliminar pauta
+                        // Botones de finalizar, editar y eliminar pauta
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (pauta.estado != "Finalizada") {
+                                IconButton(onClick = { onFinalizar(pauta) }) {
+                                    Icon(Icons.Default.TaskAlt, contentDescription = "Marcar Finalizada", tint = StatusGreenLight)
+                                }
+                            }
                             IconButton(
                                 onClick = { onEditar(pauta) },
                                 modifier = Modifier.testTag("edit_pauta_button_${pauta.id}")
@@ -862,15 +872,19 @@ private fun PestanaMapa(
 }
 
 // =============================================================================
-// PESTAÑA 3: AUDITORÍA OPERATIVA E INCIDENCIAS DE HARDWARE (MÓDULO 6)
+// PESTAÑA 3: HISTORIAL DE PAUTAS, INCIDENCIAS Y MOVIMIENTOS (AUDITORÍA)
 // =============================================================================
 @Composable
 private fun PestanaAuditoria(
+    pautasHistorial: List<PautaEntity>,
     reportes: List<ReporteFallaEntity>,
     statusLogs: List<StatusLogEntity>,
     hayPautas: Boolean,
     onReportarIncidenciaClick: () -> Unit
 ) {
+    // Sub-vista activa dentro de Historial: "pautas", "incidencias" o "movimientos"
+    var subPestana by remember { mutableStateOf("pautas") }
+
     Column(
         modifier = Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -881,7 +895,7 @@ private fun PestanaAuditoria(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "AUDITORÍA OPERATIVA",
+                text = "HISTORIAL Y AUDITORÍA",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.sp),
                 color = MippciLightBlue
             )
@@ -900,44 +914,92 @@ private fun PestanaAuditoria(
             }
         }
 
+        // Selector limpio de 3 secciones: Historial de Pautas | Incidencias | Movimientos
         Row(
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Columna izquierda: Reportes de falla técnica
-            Card(
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                colors = CardDefaults.cardColors(containerColor = SlateSurface),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text(
-                        text = "INCIDENCIAS (${reportes.size})",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MippciRed
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    if (reportes.isEmpty()) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("Sin incidencias activas", color = TextMuted, style = MaterialTheme.typography.bodySmall)
-                        }
-                    } else {
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
-                            items(reportes, key = { it.id }) { reporte ->
-                                Card(colors = CardDefaults.cardColors(containerColor = SlateSurfaceVariant)) {
-                                    Column(modifier = Modifier.padding(10.dp)) {
+            listOf(
+                Triple("pautas", "Pautas (${pautasHistorial.size})", MippciAmber),
+                Triple("incidencias", "Incidencias (${reportes.size})", StatusRed),
+                Triple("movimientos", "Movimientos (${statusLogs.size})", StatusGreenLight)
+            ).forEach { (clave, etiqueta, colorActivo) ->
+                val activa = subPestana == clave
+                Surface(
+                    color = if (activa) colorActivo.copy(alpha = 0.2f) else SlateSurface,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, if (activa) colorActivo else SlateSurfaceVariant),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { subPestana = clave }
+                ) {
+                    Box(
+                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = etiqueta,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp
+                            ),
+                            color = if (activa) colorActivo else TextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        when (subPestana) {
+            // Sub-vista 1: Historial completo de pautas (activas, finalizadas y eliminadas)
+            "pautas" -> {
+                HistorialPautasView(
+                    pautasHistorial = pautasHistorial,
+                    statusLogs = statusLogs,
+                    reportesFalla = reportes,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            // Sub-vista 2: Todas las incidencias técnicas reportadas a ancho completo
+            "incidencias" -> {
+                if (reportes.isEmpty()) {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Text("Sin incidencias registradas", color = TextMuted, style = MaterialTheme.typography.bodyMedium)
+                    }
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f).fillMaxWidth()
+                    ) {
+                        items(reportes, key = { it.id }) { reporte ->
+                            val fechaHora = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(reporte.timestamp))
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = SlateSurface),
+                                border = BorderStroke(1.dp, StatusRed.copy(alpha = 0.4f)),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
                                         Text(
                                             text = reporte.pautaTitulo,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                             color = TextLight,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
                                         )
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                        Text("⚠️ ${reporte.comentario}", style = MaterialTheme.typography.bodySmall, color = MippciAmber)
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text("Reportó: ${reporte.usuario}", style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp), color = TextMuted)
+                                        Text(fechaHora, style = MaterialTheme.typography.labelSmall, color = TextMuted)
                                     }
+                                    Text("⚠️ ${reporte.comentario}", style = MaterialTheme.typography.bodySmall, color = MippciAmber)
+                                    Text("Reportó: ${reporte.usuario}", style = MaterialTheme.typography.labelSmall, color = TextMuted)
                                 }
                             }
                         }
@@ -945,53 +1007,48 @@ private fun PestanaAuditoria(
                 }
             }
 
-            // Columna derecha: Trazabilidad cronológica de estados
-            Card(
-                modifier = Modifier.weight(1.2f).fillMaxHeight(),
-                colors = CardDefaults.cardColors(containerColor = SlateSurface),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text(
-                        text = "TRAZABILIDAD (${statusLogs.size})",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = StatusGreen
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    if (statusLogs.isEmpty()) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("Sin movimientos registrados", color = TextMuted, style = MaterialTheme.typography.bodySmall)
-                        }
-                    } else {
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
-                            items(statusLogs, key = { it.id }) { log ->
-                                val hora = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(log.timestamp))
-                                Card(colors = CardDefaults.cardColors(containerColor = SlateSurfaceVariant.copy(alpha = 0.5f))) {
-                                    Column(modifier = Modifier.padding(10.dp)) {
+            // Sub-vista 3: Trazabilidad cronológica global de cambios de estado
+            else -> {
+                if (statusLogs.isEmpty()) {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Text("Sin movimientos registrados", color = TextMuted, style = MaterialTheme.typography.bodyMedium)
+                    }
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f).fillMaxWidth()
+                    ) {
+                        items(statusLogs, key = { it.id }) { log ->
+                            val fechaHora = SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault()).format(Date(log.timestamp))
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = SlateSurface),
+                                border = BorderStroke(1.dp, SlateSurfaceVariant),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = log.pautaTitulo,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = TextLight,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(log.estadoAnterior, color = TextMuted, style = MaterialTheme.typography.bodySmall)
+                                        Icon(Icons.Default.ArrowForward, contentDescription = null, tint = TextMuted, modifier = Modifier.size(12.dp))
                                         Text(
-                                            text = log.pautaTitulo,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = TextLight,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            text = log.estadoNuevo,
+                                            color = when (log.estadoNuevo) {
+                                                "En Vivo" -> MippciRed
+                                                "Enlace Estable", "Cifrado (M5)" -> StatusGreenLight
+                                                "Finalizada" -> MippciLightBlue
+                                                else -> MippciAmber
+                                            },
+                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold)
                                         )
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Text(log.estadoAnterior, color = TextMuted, style = MaterialTheme.typography.bodySmall)
-                                            Icon(Icons.Default.ArrowForward, contentDescription = null, tint = TextMuted, modifier = Modifier.size(10.dp))
-                                            Text(
-                                                text = log.estadoNuevo,
-                                                color = when (log.estadoNuevo) {
-                                                    "En Vivo" -> MippciRed
-                                                    "Enlace Estable", "Cifrado (M5)" -> StatusGreenLight
-                                                    else -> MippciAmber
-                                                },
-                                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold)
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text("$hora • ${log.usuario}", style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp), color = TextMuted)
                                     }
+                                    Text("$fechaHora • ${log.usuario}", style = MaterialTheme.typography.labelSmall, color = TextMuted)
                                 }
                             }
                         }
