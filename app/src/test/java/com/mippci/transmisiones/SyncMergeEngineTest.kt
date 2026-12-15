@@ -130,12 +130,12 @@ class SyncMergeEngineTest {
     @Test
     fun credencialesSupabase_rechazaPlaceholdersYValidaFormatoReal() {
         val placeholder = SupabaseCredentials(
-            url = "https://TU-PROYECTO.supabase.co",
-            anonKey = "TU_CLAVE_ANON_PUBLICA_DE_SUPABASE"
+            "https://TU-PROYECTO.supabase.co",
+            "TU_CLAVE_ANON_PUBLICA_DE_SUPABASE"
         )
         val valida = SupabaseCredentials(
-            url = "https://miproyecto123.supabase.co/",
-            anonKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.clavevalida12345"
+            "https://miproyecto123.supabase.co/",
+            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.clavevalida12345"
         )
         assertFalse(placeholder.esValida)
         assertTrue(valida.esValida)

@@ -359,10 +359,10 @@ private fun DialogoGeorreferencia(
                     onCambiarCapa = { capaMapa = it },
                     onTocarMapa = { lat, lon ->
                         puntoSeleccionado = UbicacionGeografica(
-                            nombre = filtro.ifBlank { "Punto seleccionado" },
-                            direccion = "GPS: ${String.format(Locale.US, "%.5f", lat)}, ${String.format(Locale.US, "%.5f", lon)}",
-                            lat = lat,
-                            lon = lon
+                            filtro.ifBlank { "Punto seleccionado" },
+                            "GPS: ${String.format(Locale.US, "%.5f", lat)}, ${String.format(Locale.US, "%.5f", lon)}",
+                            lat,
+                            lon
                         )
                     },
                     modifier = Modifier.fillMaxWidth().height(210.dp)

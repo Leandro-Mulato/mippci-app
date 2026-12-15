@@ -98,38 +98,23 @@ object MippciConstants {
 
     /**
      * Normaliza un número telefónico venezolano al formato internacional requerido por WhatsApp (58XXXXXXXXXX).
-     * Ejemplo: "0412-1234567" -> "584121234567".
+     * Delegado en [FormateadorOperativo] (Java).
      */
-    fun formatearNumeroWhatsApp(telefono: String): String {
-        val soloDigitos = telefono.filter { it.isDigit() }
-        return when {
-            soloDigitos.startsWith("58") -> soloDigitos
-            soloDigitos.startsWith("0") -> "58" + soloDigitos.substring(1)
-            soloDigitos.length == 10 && soloDigitos.startsWith("4") -> "58$soloDigitos"
-            else -> if (soloDigitos.startsWith("4")) "58$soloDigitos" else soloDigitos
-        }
-    }
+    fun formatearNumeroWhatsApp(telefono: String): String =
+        FormateadorOperativo.formatearNumeroWhatsApp(telefono)
 
     /** Convierte una lista de puntos de ruta en una cadena serializada para almacenarla en base de datos. */
-    fun serializarPuntosRuta(puntos: List<String>): String {
-        return puntos.map { it.trim() }.filter { it.isNotEmpty() }.joinToString(SEPARADOR_RUTA)
-    }
+    fun serializarPuntosRuta(puntos: List<String>): String =
+        FormateadorOperativo.serializarPuntosRuta(puntos)
 
     /** Reconstruye la lista de puntos de ruta desde su formato serializado. */
-    fun deserializarPuntosRuta(serializado: String): List<String> {
-        return serializado.split(SEPARADOR_RUTA).map { it.trim() }.filter { it.isNotEmpty() }
-    }
+    fun deserializarPuntosRuta(serializado: String): List<String> =
+        FormateadorOperativo.deserializarPuntosRuta(serializado)
 
     /**
      * Comprueba con precisión si un funcionario específico figura dentro del campo
      * `personalAsignado` de una pauta (formato: "Nombre Apellido (Rol), Otro Nombre (Rol)").
      */
-    fun estaUsuarioPautado(personalAsignado: String, username: String): Boolean {
-        val buscado = username.trim()
-        if (buscado.isEmpty() || personalAsignado.isBlank()) return false
-        return personalAsignado
-            .split(",")
-            .map { it.substringBefore("(").trim() }
-            .any { it.equals(buscado, ignoreCase = true) }
-    }
+    fun estaUsuarioPautado(personalAsignado: String, username: String): Boolean =
+        FormateadorOperativo.estaUsuarioPautado(personalAsignado, username)
 }

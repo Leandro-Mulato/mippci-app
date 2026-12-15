@@ -691,10 +691,10 @@ private fun PestanaMapa(
                 onCambiarCapa = { capaMapa = it },
                 onTocarMapa = { lat, lon ->
                     ubicacionActiva = UbicacionGeografica(
-                        nombre = "Punto en mapa",
-                        direccion = "GPS: ${String.format(Locale.US, "%.5f", lat)}, ${String.format(Locale.US, "%.5f", lon)}",
-                        lat = lat,
-                        lon = lon
+                        "Punto en mapa",
+                        "GPS: ${String.format(Locale.US, "%.5f", lat)}, ${String.format(Locale.US, "%.5f", lon)}",
+                        lat,
+                        lon
                     )
                 },
                 modifier = Modifier.fillMaxWidth().height(360.dp)

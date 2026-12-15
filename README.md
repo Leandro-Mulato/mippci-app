@@ -10,11 +10,13 @@ El proyecto está construido bajo una arquitectura móvil nativa moderna (MVVM) 
 
 | Capa | Tecnologías | Despliegue / Motor |
 | :--- | :--- | :--- |
-| **Aplicación Móvil (Cliente)** | Kotlin, Jetpack Compose, Material 3, Android SDK | Android 8.0+ (`mippci-app-v2.0.apk`) |
-| **Persistencia Local (Offline)** | Room Database, SQLite, SharedPreferences (`SesionManager`) | Almacenamiento nativo en dispositivo |
+| **Aplicación Móvil (Cliente)** | Kotlin, Java 11, Jetpack Compose, Material 3, Android SDK | Android 8.0+ (`mippci-app-v2.0.apk`) |
+| **Persistencia Local (Offline)** | Room Database, SQLite, SharedPreferences (`SesionManager.java`) | Almacenamiento nativo en dispositivo |
 | **Sincronización y Segundo Plano** | `SyncMergeEngine`, `PautaBackgroundSyncService`, Coroutines | Servicio nativo Android |
-| **Backend y Base de Datos en Nube** | Supabase (PostgreSQL, PostgREST, Auth, Realtime) | Supabase Cloud (`supabase/schema.sql`) |
-| **Geolocalización y Mapas** | `MapaInteractivoGratuito`, `GeocoderService` | Cartografía abierta / Servicios de ubicación Android |
+| **Backend y Base de Datos en Nube** | Supabase (PostgreSQL, PL/pgSQL, PostgREST, RLS) | Supabase Cloud (`supabase/schema.sql`, `supabase/funciones_auditoria.pgsql`) |
+| **Geolocalización y Mapas** | `MapaInteractivoGratuito`, `GeocoderClient.java` | OpenStreetMap / Esri / Nominatim |
+| **Sala de Control Web** | HTML5, CSS3, JavaScript (ES6+) | Monitor en vivo en `web/index.html` |
+| **Automatización y Reportes** | Python 3, PowerShell, Bash | Scripts operativos en `scripts/` |
 
 ## Características Principales
 
@@ -48,4 +50,10 @@ cd mippci-app
 cp .env.example .env
 ```
 4. Complete las credenciales en el archivo `.env` (o en `local.properties` según la configuración de Gradle en `app/build.gradle.kts`).
-5. Abra el proyecto en **Android Studio** (Jellyfish o superior), espere a que Gradle sincronice las dependencias (`gradle/libs.versions.toml`) y ejecute en un dispositivo físico o emulador con Android 8.0 (API 26) o superior
+5. Abra el proyecto en **Android Studio** (Jellyfish o superior), espere a que Gradle sincronice las dependencias (`gradle/libs.versions.toml`) y ejecute en un dispositivo físico o emulador con Android 8.0 (API 26) o superior.
+
+### 3. Funciones PL/pgSQL, Sala de Control Web y Scripts Operativos
+- **Triggers y funciones en Supabase:** Ejecute opcionalmente `supabase/funciones_auditoria.pgsql` en el **SQL Editor** para activar auditoría automática de cambios de estado, consistencia de timestamps y vistas operativas.
+- **Sala de Control Web (`web/`):** Abra `web/index.html` en cualquier navegador moderno e ingrese la URL y clave pública de Supabase para monitorear pautas, checklist, incidencias y personal en tiempo real.
+- **Reportes y respaldo en Python:** Ejecute `python scripts/exportar_reportes.py --resumen --csv --respaldo` para consultar indicadores y exportar reportes desde Supabase.
+- **Compilación automatizada del APK:** Ejecute `.\scripts\compilar_apk.ps1` (Windows) o `./scripts/compilar_apk.sh` (Linux/macOS) para correr las pruebas unitarias en Kotlin y Java, compilar el APK y verificar su hash SHA-256.

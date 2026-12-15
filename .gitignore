@@ -17,3 +17,8 @@ captures/
 .idea/
 *.iml
 .DS_Store
+
+# Salidas locales de reportes y caché de scripts Python
+reportes_salida/
+__pycache__/
+*.pyc

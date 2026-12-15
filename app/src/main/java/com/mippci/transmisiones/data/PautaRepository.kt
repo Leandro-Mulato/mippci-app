@@ -243,7 +243,7 @@ class PautaRepository(
 
     /** Verifica si la URL y clave ingresadas conectan correctamente con las tablas de Supabase. */
     suspend fun probarYGuardarCredenciales(url: String, anonKey: String): ResultadoRed<Unit> {
-        val credenciales = SupabaseCredentials(url = url, anonKey = anonKey)
+        val credenciales = SupabaseCredentials(url, anonKey)
         val resultado = syncService.probarConexion(credenciales)
         if (resultado is ResultadoRed.Exito) {
             supabaseConfig.guardarCredenciales(credenciales.urlLimpia, credenciales.anonKeyLimpia)

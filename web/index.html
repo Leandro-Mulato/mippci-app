@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sala de Control — MIPPCI Transmisiones Especiales</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <!-- =================================================================== -->
+    <!-- BARRA SUPERIOR DE MONITOREO INSTITUCIONAL                           -->
+    <!-- =================================================================== -->
+    <header class="topbar">
+        <div class="topbar-brand">
+            <div class="brand-badge" aria-hidden="true">M</div>
+            <div>
+                <h1>MIPPCI — Sala de Control de Transmisiones</h1>
+                <p class="subtitle">Monitor operativo en tiempo real sincronizado con Supabase PostgreSQL</p>
+            </div>
+        </div>
+
+        <div class="topbar-actions">
+            <span id="badge-conexion" class="status-pill pill-idle">Sin configurar</span>
+            <span id="ultima-actualizacion" class="sync-timestamp">Última lectura: --:--:--</span>
+            <button id="btn-refrescar" class="btn btn-secondary" type="button" title="Consultar datos ahora">
+                Actualizar
+            </button>
+            <button id="btn-auto" class="btn btn-secondary" type="button" title="Activar o pausar refresco automático">
+                Auto: ON
+            </button>
+            <button id="btn-exportar-csv" class="btn btn-secondary" type="button" title="Exportar vista actual a CSV">
+                Exportar CSV
+            </button>
+            <button id="btn-configurar" class="btn btn-primary" type="button">
+                Configurar Supabase
+            </button>
+        </div>
+    </header>
+
+    <!-- =================================================================== -->
+    <!-- CONTENIDO PRINCIPAL                                                 -->
+    <!-- =================================================================== -->
+    <main class="container">
+        <!-- Mensaje de estado / advertencias de red o configuración -->
+        <section id="banner-alerta" class="alert-banner hidden" role="status" aria-live="polite"></section>
+
+        <!-- Tarjetas de indicadores clave (KPIs) -->
+        <section class="kpi-grid" aria-label="Indicadores operativos">
+            <article class="kpi-card">
+                <span class="kpi-label">Pautas Activas</span>
+                <strong id="kpi-activas" class="kpi-value">0</strong>
+                <span class="kpi-meta">En programación y campo</span>
+            </article>
+            <article class="kpi-card kpi-live">
+                <span class="kpi-label">Al Aire / En Vivo</span>
+                <strong id="kpi-en-vivo" class="kpi-value">0</strong>
+                <span class="kpi-meta">Transmisión en curso</span>
+            </article>
+            <article class="kpi-card kpi-success">
+                <span class="kpi-label">Finalizadas</span>
+                <strong id="kpi-finalizadas" class="kpi-value">0</strong>
+                <span class="kpi-meta">Histórico completado</span>
+            </article>
+            <article class="kpi-card kpi-danger">
+                <span class="kpi-label">Incidencias</span>
+                <strong id="kpi-incidencias" class="kpi-value">0</strong>
+                <span class="kpi-meta">Reportes técnicos de campo</span>
+            </article>
+            <article class="kpi-card">
+                <span class="kpi-label">Personal Activo</span>
+                <strong id="kpi-personal" class="kpi-value">0</strong>
+                <span id="kpi-pendientes" class="kpi-meta">0 solicitudes pendientes</span>
+            </article>
+            <article class="kpi-card kpi-info">
+                <span class="kpi-label">Checklist Equipos</span>
+                <strong id="kpi-checklist" class="kpi-value">0%</strong>
+                <span class="kpi-meta">Unidades verificadas</span>
+            </article>
+        </section>
+
+        <!-- Barra de pestañas y filtros de búsqueda -->
+        <section class="toolbar">
+            <nav class="tabs" role="tablist" aria-label="Vistas del tablero">
+                <button class="tab active" data-tab="activas" role="tab" aria-selected="true" type="button">
+                    Pautas Activas
+                </button>
+                <button class="tab" data-tab="historial" role="tab" aria-selected="false" type="button">
+                    Historial Completo
+                </button>
+                <button class="tab" data-tab="incidencias" role="tab" aria-selected="false" type="button">
+                    Incidencias
+                </button>
+                <button class="tab" data-tab="movimientos" role="tab" aria-selected="false" type="button">
+                    Auditoría
+                </button>
+                <button class="tab" data-tab="personal" role="tab" aria-selected="false" type="button">
+                    Personal
+                </button>
+            </nav>
+
+            <div class="filters">
+                <input
+                    id="input-busqueda"
+                    class="search-input"
+                    type="search"
+                    placeholder="Buscar por título, ubicación, satélite o funcionario..."
+                    autocomplete="off"
+                >
+                <select id="select-estado" class="select-input" aria-label="Filtrar por estado de pauta">
+                    <option value="">Todos los estados</option>
+                    <option value="Programada">Programada</option>
+                    <option value="En Camino">En Camino</option>
+                    <option value="En Sitio">En Sitio</option>
+                    <option value="Instalando">Instalando</option>
+                    <option value="Prueba Señal">Prueba Señal</option>
+                    <option value="En Vivo">En Vivo</option>
+                    <option value="Finalizada">Finalizada</option>
+                </select>
+            </div>
+        </section>
+
+        <!-- =============================================================== -->
+        <!-- PANELES DE CADA PESTAÑA                                         -->
+        <!-- =============================================================== -->
+        <section id="panel-activas" class="tab-panel active">
+            <div id="grid-pautas-activas" class="pautas-grid"></div>
+        </section>
+
+        <section id="panel-historial" class="tab-panel">
+            <div class="table-wrapper">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Título</th>
+                            <th>Fecha / Hora</th>
+                            <th>Ubicación</th>
+                            <th>Satélite</th>
+                            <th>Personal Asignado</th>
+                            <th>Estado</th>
+                            <th>Registro</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tbody-historial"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <section id="panel-incidencias" class="tab-panel">
+            <div id="lista-incidencias" class="feed-list"></div>
+        </section>
+
+        <section id="panel-movimientos" class="tab-panel">
+            <div class="table-wrapper">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Fecha / Hora</th>
+                            <th>Pauta</th>
+                            <th>Transición de Estado</th>
+                            <th>Responsable</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tbody-movimientos"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <section id="panel-personal" class="tab-panel">
+            <div class="table-wrapper">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Usuario</th>
+                            <th>Nombre Completo</th>
+                            <th>Cédula</th>
+                            <th>Teléfono</th>
+                            <th>Rol Operativo</th>
+                            <th>Estado</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tbody-personal"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    <!-- =================================================================== -->
+    <!-- MODAL DE CONFIGURACIÓN DE CREDENCIALES DE SUPABASE                  -->
+    <!-- =================================================================== -->
+    <div id="modal-config" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-titulo">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h2 id="modal-titulo">Conexión a Supabase PostgreSQL</h2>
+                <button id="btn-cerrar-modal" class="icon-btn" type="button" aria-label="Cerrar">&times;</button>
+            </div>
+            <p class="modal-desc">
+                Las credenciales se guardan únicamente en el navegador local (<code>localStorage</code>) y
+                nunca se almacenan en el repositorio.
+            </p>
+            <form id="form-config">
+                <div class="form-group">
+                    <label for="input-supabase-url">URL del Proyecto (<code>SUPABASE_URL</code>)</label>
+                    <input
+                        id="input-supabase-url"
+                        type="url"
+                        required
+                        placeholder="https://tu-proyecto.supabase.co"
+                    >
+                </div>
+                <div class="form-group">
+                    <label for="input-supabase-key">Clave Pública (<code>SUPABASE_ANON_KEY</code>)</label>
+                    <input
+                        id="input-supabase-key"
+                        type="password"
+                        required
+                        placeholder="sb_publishable_... o clave anon"
+                    >
+                </div>
+                <div class="modal-actions">
+                    <button id="btn-limpiar-config" class="btn btn-danger-outline" type="button">
+                        Borrar Credenciales
+                    </button>
+                    <button class="btn btn-primary" type="submit">
+                        Guardar y Conectar
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <footer class="footer">
+        <span>Ministerio del Poder Popular para la Comunicación e Información (MIPPCI) — Dirección de Transmisiones Especiales</span>
+        <span id="ruta-cobertura-resumen">Ruta activa: Sin datos</span>
+    </footer>
+
+    <script src="app.js"></script>
+</body>
+</html>
