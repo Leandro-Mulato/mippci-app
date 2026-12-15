@@ -27,6 +27,7 @@ import com.mippci.transmisiones.data.SupabaseConfig
 import com.mippci.transmisiones.data.SupabaseSyncService
 import com.mippci.transmisiones.ui.screens.CoordinatorDashboard
 import com.mippci.transmisiones.ui.screens.LoginScreen
+import com.mippci.transmisiones.ui.screens.PantallaReconfirmacion
 import com.mippci.transmisiones.ui.screens.TechnicianDetailScreen
 import com.mippci.transmisiones.ui.screens.TechnicianFeed
 import com.mippci.transmisiones.ui.theme.MippciTheme
@@ -96,32 +97,47 @@ class MainActivity : ComponentActivity() {
         setContent {
             MippciTheme {
                 val rolUsuario by viewModel.currentUserRole.collectAsState()
+                val requiereReconfirmacion by viewModel.requiereReconfirmacion.collectAsState()
                 val pautaSeleccionadaId by viewModel.selectedPautaId.collectAsState()
 
+                val estadoPantalla = when {
+                    rolUsuario == null -> "login"
+                    requiereReconfirmacion -> "reconfirmacion"
+                    rolUsuario in MippciConstants.ROLES_COORDINACION -> "coordinador"
+                    else -> "tecnico"
+                }
+
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    // Transición suave al cambiar entre inicio de sesión y pantallas operativas
+                    // Transición suave entre inicio de sesión, bloqueo por contraseña y pantallas operativas
                     Crossfade(
-                        targetState = rolUsuario,
+                        targetState = estadoPantalla,
                         label = "NavegacionPorRol",
                         modifier = Modifier.fillMaxSize()
-                    ) { rol ->
-                        when {
+                    ) { pantalla ->
+                        when (pantalla) {
                             // Sin sesión activa -> Pantalla de autenticación y registro
-                            rol == null -> {
+                            "login" -> {
                                 LoginScreen(
                                     viewModel = viewModel,
                                     modifier = Modifier.padding(innerPadding)
                                 )
                             }
+                            // Sesión activa protegida -> Reconfirmación de contraseña (máximo 5 intentos)
+                            "reconfirmacion" -> {
+                                PantallaReconfirmacion(
+                                    viewModel = viewModel,
+                                    modifier = Modifier.padding(innerPadding)
+                                )
+                            }
                             // Roles directivos / coordinación -> Panel completo con 5 pestañas
-                            rol in MippciConstants.ROLES_COORDINACION -> {
+                            "coordinador" -> {
                                 CoordinatorDashboard(
                                     viewModel = viewModel,
                                     onLogout = { viewModel.cerrarSesion() },
                                     modifier = Modifier.padding(innerPadding)
                                 )
                             }
-                            // Personal técnico en campo -> Cronograma asignado y ficha de transmisión
+                            // Personal técnico en campo -> Cronograma asignado, historial y ficha
                             else -> {
                                 if (pautaSeleccionadaId == null) {
                                     TechnicianFeed(
@@ -146,9 +162,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Al minimizar o salir de la app, programa una revisión en segundo plano para seguir recibiendo avisos de pautas. */
+    /**
+     * Al minimizar o salir de la app:
+     * 1. Bloquea la pantalla para pedir reconfirmación de contraseña al volver (salvo si solo giró la pantalla).
+     * 2. Programa una revisión en segundo plano para seguir recibiendo avisos de pautas nuevas.
+     */
     override fun onStop() {
         super.onStop()
+        if (!isChangingConfigurations) {
+            viewModelRef?.bloquearPantallaSiHaySesion()
+        }
         PautaBackgroundSyncService.programarRevisionRapida(applicationContext)
     }
 }

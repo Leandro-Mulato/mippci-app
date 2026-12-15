@@ -32,6 +32,7 @@ class SesionManager(context: Context) {
         preferencias.edit()
             .putString(CLAVE_USERNAME, username.trim())
             .putString(CLAVE_ROL, rol.trim())
+            .putInt(CLAVE_INTENTOS_FALLIDOS, 0)
             .apply()
     }
 
@@ -50,11 +51,20 @@ class SesionManager(context: Context) {
         }
     }
 
-    /** Elimina por completo la sesión guardada al pulsar "Cerrar Sesión". */
+    /** Obtiene cuántos intentos fallidos consecutivos de reconfirmación lleva la sesión actual. */
+    fun obtenerIntentosFallidos(): Int = preferencias.getInt(CLAVE_INTENTOS_FALLIDOS, 0)
+
+    /** Persiste el conteo de intentos fallidos para evitar que se reinicie cerrando la app. */
+    fun guardarIntentosFallidos(intentos: Int) {
+        preferencias.edit().putInt(CLAVE_INTENTOS_FALLIDOS, intentos.coerceAtLeast(0)).apply()
+    }
+
+    /** Elimina por completo la sesión guardada y el contador de intentos al cerrar sesión. */
     fun limpiarSesion() {
         preferencias.edit()
             .remove(CLAVE_USERNAME)
             .remove(CLAVE_ROL)
+            .remove(CLAVE_INTENTOS_FALLIDOS)
             .apply()
     }
 
@@ -62,5 +72,7 @@ class SesionManager(context: Context) {
         private const val NOMBRE_PREFS = "mippci_sesion_activa"
         private const val CLAVE_USERNAME = "usuario_activo"
         private const val CLAVE_ROL = "rol_activo"
+        private const val CLAVE_INTENTOS_FALLIDOS = "intentos_fallidos_reconfirmacion"
+        const val MAX_INTENTOS_FALLIDOS = 5
     }
 }

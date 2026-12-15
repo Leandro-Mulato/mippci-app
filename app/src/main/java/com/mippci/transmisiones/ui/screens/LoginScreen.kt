@@ -57,6 +57,7 @@ fun LoginScreen(
     val usuarios by viewModel.allUsers.collectAsState()
     val estadoSync by viewModel.estadoSync.collectAsState()
     val mensajeSync by viewModel.mensajeSync.collectAsState()
+    val avisoSeguridad by viewModel.avisoSeguridadLogin.collectAsState()
 
     // Control de vistas activas dentro de la pantalla de acceso
     var modoRegistro by remember { mutableStateOf(false) }
@@ -608,7 +609,7 @@ fun LoginScreen(
                                 }
                             }
 
-                            errorLogin?.let {
+                            (errorLogin ?: avisoSeguridad)?.let {
                                 Text(
                                     text = it,
                                     color = MippciRed,

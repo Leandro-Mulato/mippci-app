@@ -91,6 +91,21 @@ class MippciViewModel(
     private val _currentUserName = MutableStateFlow(sesionInicial?.username.orEmpty())
     val currentUserName: StateFlow<String> = _currentUserName.asStateFlow()
 
+    /**
+     * Indica si la interfaz está bloqueada esperando reconfirmación de contraseña.
+     * Si la app arranca con una sesión previamente guardada, exige reconfirmar antes de mostrar datos.
+     */
+    private val _requiereReconfirmacion = MutableStateFlow(sesionInicial != null)
+    val requiereReconfirmacion: StateFlow<Boolean> = _requiereReconfirmacion.asStateFlow()
+
+    /** Número de intentos fallidos acumulados en la pantalla de reconfirmación (máximo 5). */
+    private val _intentosFallidosReconfirmacion = MutableStateFlow(sesionManager?.obtenerIntentosFallidos() ?: 0)
+    val intentosFallidosReconfirmacion: StateFlow<Int> = _intentosFallidosReconfirmacion.asStateFlow()
+
+    /** Aviso informativo mostrado en el login si la sesión fue cerrada por alcanzar 5 intentos fallidos. */
+    private val _avisoSeguridadLogin = MutableStateFlow<String?>(null)
+    val avisoSeguridadLogin: StateFlow<String?> = _avisoSeguridadLogin.asStateFlow()
+
     /** UUID de la pauta abierta en detalle por un técnico de campo (`null` en el listado). */
     private val _selectedPautaId = MutableStateFlow<String?>(null)
     val selectedPautaId: StateFlow<String?> = _selectedPautaId.asStateFlow()
@@ -213,6 +228,9 @@ class MippciViewModel(
                 else -> {
                     _currentUserRole.value = usuario.rol
                     _currentUserName.value = usuario.username
+                    _requiereReconfirmacion.value = false
+                    _intentosFallidosReconfirmacion.value = 0
+                    _avisoSeguridadLogin.value = null
                     sesionManager?.guardarSesion(usuario.username, usuario.rol)
                     onProgramarSyncSegundoPlano?.invoke()
                     agregarNotificacionBot("🔐 Sesión Iniciada: '${usuario.username}' accedió con el rol [${usuario.rol}].")
@@ -386,12 +404,82 @@ class MippciViewModel(
         }
     }
 
+    /**
+     * Activa la pantalla de reconfirmación de contraseña cada vez que el usuario sale de la app,
+     * manteniendo la sesión y las notificaciones activas en segundo plano.
+     */
+    fun bloquearPantallaSiHaySesion() {
+        if (_currentUserRole.value != null && _currentUserName.value.isNotBlank()) {
+            _requiereReconfirmacion.value = true
+        }
+    }
+
+    /**
+     * Valida la contraseña para desbloquear la sesión activa sin cerrarla.
+     * - Si coincide: reinicia el contador de fallos y desbloquea la app al instante.
+     * - Si falla: incrementa el contador persistente; al 5.º intento fallido cierra la sesión por seguridad.
+     */
+    fun reconfirmarContrasena(
+        contrasenaIngresada: String,
+        onDesbloqueoExitoso: () -> Unit,
+        onError: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            val usuarioActual = _currentUserName.value
+            if (usuarioActual.isBlank()) {
+                cerrarSesion()
+                return@launch
+            }
+
+            // Consulta local inmediata y, si no coincide aún, intenta traer cambios recientes de contraseña
+            var usuario = repository.obtenerUsuarioActivo(usuarioActual)
+            if (usuario == null || usuario.contrasena != contrasenaIngresada) {
+                repository.sincronizarSoloUsuarios()
+                usuario = repository.obtenerUsuarioActivo(usuarioActual)
+            }
+
+            if (usuario == null || usuario.rol == "Pendiente") {
+                cerrarSesion(motivoSeguridad = "Su cuenta ya no está activa en el sistema.")
+                return@launch
+            }
+
+            if (usuario.contrasena == contrasenaIngresada) {
+                _intentosFallidosReconfirmacion.value = 0
+                sesionManager?.guardarIntentosFallidos(0)
+                _requiereReconfirmacion.value = false
+                onDesbloqueoExitoso()
+            } else {
+                val nuevosIntentos = _intentosFallidosReconfirmacion.value + 1
+                _intentosFallidosReconfirmacion.value = nuevosIntentos
+                sesionManager?.guardarIntentosFallidos(nuevosIntentos)
+
+                val restantes = SesionManager.MAX_INTENTOS_FALLIDOS - nuevosIntentos
+                if (restantes <= 0) {
+                    agregarNotificacionBot("🚨 [SEGURIDAD]: Sesión de '$usuarioActual' cerrada tras ${SesionManager.MAX_INTENTOS_FALLIDOS} intentos fallidos.")
+                    cerrarSesion(
+                        motivoSeguridad = "Sesión cerrada por seguridad tras ${SesionManager.MAX_INTENTOS_FALLIDOS} intentos fallidos de contraseña."
+                    )
+                } else {
+                    onError("Contraseña incorrecta. Intento $nuevosIntentos de ${SesionManager.MAX_INTENTOS_FALLIDOS} (quedan $restantes).")
+                }
+            }
+        }
+    }
+
+    /** Limpia el aviso de seguridad en la pantalla de login tras ser leído o al empezar a escribir. */
+    fun limpiarAvisoSeguridadLogin() {
+        _avisoSeguridadLogin.value = null
+    }
+
     /** Cierra la sesión activa explícitamente, borra la persistencia local y detiene el servicio en segundo plano. */
-    fun cerrarSesion() {
+    fun cerrarSesion(motivoSeguridad: String? = null) {
         val usuarioAnterior = _currentUserName.value
         _currentUserRole.value = null
         _currentUserName.value = ""
         _selectedPautaId.value = null
+        _requiereReconfirmacion.value = false
+        _intentosFallidosReconfirmacion.value = 0
+        _avisoSeguridadLogin.value = motivoSeguridad
         sesionManager?.limpiarSesion()
         onCancelarSyncSegundoPlano?.invoke()
         if (usuarioAnterior.isNotBlank()) {
