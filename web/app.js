@@ -17,6 +17,7 @@
 
     const CLAVE_STORAGE_URL = "mippci_web_supabase_url";
     const CLAVE_STORAGE_KEY = "mippci_web_supabase_key";
+    // Intervalo predeterminado de sondeo contra PostgREST en sala de control (15 s)
     const INTERVALO_AUTO_MS = 15000;
 
     /** Estado global en memoria del tablero web. */

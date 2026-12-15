@@ -1,10 +1,10 @@
 # Configuración de atributos Git y detección de lenguajes (GitHub Linguist)
 
-# Archivos binarios (evita análisis innecesario de paquetes compilados)
-*.apk binary
-*.jar binary
-*.webp binary
-*.png binary
+# Archivos binarios (evita análisis innecesario de paquetes compilados en GitHub Linguist)
+*.apk binary linguist-vendored=true
+*.jar binary linguist-vendored=true
+*.webp binary linguist-vendored=true
+*.png binary linguist-vendored=true
 
 # Normalización de saltos de línea para scripts multiplataforma
 *.sh text eol=lf
