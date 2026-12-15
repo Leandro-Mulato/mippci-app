@@ -41,9 +41,9 @@ import kotlin.math.*
  * Motor de descarga y caché en memoria para mosaicos (tiles 256x256) de mapas gratuitos.
  *
  * Funciona 100% en Kotlin nativo sin WebView, sin iframes y sin API Keys:
- * - "calles": CartoDB Voyager (estilo limpio tipo Google Maps) con respaldo en OpenStreetMap.
- * - "satelite": Esri World Imagery (imágenes satelitales reales).
- * - "terreno": OpenTopoMap (mapa topográfico con relieve).
+ * - "calles": OpenStreetMap estándar (con esquinas, avenidas y puntos en español) y respaldo Esri Street.
+ * - "satelite": Esri World Imagery (imágenes satelitales reales de alta resolución).
+ * - "terreno": Esri World Topo Map (relieve topográfico con sombreado y vialidad).
  */
 private object TileMapLoader {
     private val clienteHttp = OkHttpClient.Builder()
@@ -64,16 +64,19 @@ private object TileMapLoader {
 
         val urls = when (capa) {
             "satelite" -> listOf(
-                // Esri World Imagery usa orden {z}/{y}/{x}
+                // Esri World Imagery usa orden {z}/{y}/{x} (gratuito y sin API Key)
                 "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/$z/$y/$x"
             )
             "terreno" -> listOf(
-                "https://a.tile.opentopomap.org/$z/$x/$y.png",
+                // Esri World Topo Map: relieve y vialidad sin API Key
+                "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/$z/$y/$x",
                 "https://tile.openstreetmap.org/$z/$x/$y.png"
             )
             else -> listOf(
-                "https://a.basemaps.cartocdn.com/rastertiles/voyager/$z/$x/$y.png",
-                "https://tile.openstreetmap.org/$z/$x/$y.png"
+                // OpenStreetMap estándar (gratuito, sin API Key y con detalle completo de Venezuela)
+                "https://tile.openstreetmap.org/$z/$x/$y.png",
+                // Respaldo gratuito Esri World Street Map
+                "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/$z/$y/$x"
             )
         }
 
@@ -350,9 +353,9 @@ fun MapaInteractivoGratuito(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(10.dp)
-                .background(SlateSurface.copy(alpha = 0.92f), RoundedCornerShape(20.dp))
-                .border(1.dp, SlateSurfaceVariant, RoundedCornerShape(20.dp))
-                .padding(horizontal = 6.dp, vertical = 4.dp),
+                .background(SlateSurface.copy(alpha = 0.92f), RoundedCornerShape(24.dp))
+                .border(1.dp, SlateSurfaceVariant, RoundedCornerShape(24.dp))
+                .padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -364,11 +367,11 @@ fun MapaInteractivoGratuito(
                 IconButton(
                     onClick = { onCambiarCapa(codigo) },
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(32.dp)
                         .clip(CircleShape)
                         .background(if (capaActiva == codigo) MippciLightBlue else Color.Transparent)
                 ) {
-                    Icon(icono, contentDescription = descripcion, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Icon(icono, contentDescription = descripcion, tint = Color.White, modifier = Modifier.size(17.dp))
                 }
             }
         }
@@ -407,12 +410,12 @@ fun MapaInteractivoGratuito(
             }
         }
 
-        // Atribución compacta obligatoria de OpenStreetMap / Carto / Esri
+        // Atribución compacta obligatoria de OpenStreetMap / Esri
         Text(
             text = when (capaActiva) {
                 "satelite" -> "© Esri World Imagery"
-                "terreno" -> "© OpenTopoMap"
-                else -> "© OpenStreetMap • CARTO"
+                "terreno" -> "© Esri World Topo"
+                else -> "© OpenStreetMap"
             },
             color = TextMuted,
             fontSize = 9.sp,
