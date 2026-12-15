@@ -41,8 +41,8 @@ Para compilar y ejecutar este proyecto en un entorno de desarrollo local, siga l
 ### 2. Configuración de la Aplicación Android (Kotlin / Jetpack Compose)
 ```bash
 # Clonar el repositorio
-git clone [https://github.com/MrJosueGGs/MIPPCI-APP.git](https://github.com/MrJosueGGs/MIPPCI-APP.git)
-cd MIPPCI-APP
+git clone https://github.com/Leandro-Mulato/mippci-app.git
+cd mippci-app
 
 # Copiar el archivo de variables de entorno de ejemplo
 cp .env.example .env
