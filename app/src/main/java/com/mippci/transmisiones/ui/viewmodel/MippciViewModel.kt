@@ -486,21 +486,12 @@ class MippciViewModel(private val repository: PautaRepository) : ViewModel() {
         }
     }
 
-    /** Registra en el Bot Central el despacho de convocatoria al personal asignado a una pauta. */
-    fun convocarPersonal(pautaId: String) {
+    /** Registra en la bitácora del Bot Central un despacho real realizado por WhatsApp. */
+    fun registrarConvocatoriaWhatsApp(pautaId: String, detalleEnvio: String) {
         viewModelScope.launch {
             val pauta = repository.obtenerPautaPorId(pautaId) ?: return@launch
-            val nombres = pauta.personalAsignado.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-            agregarNotificacionBot("🤖 Bot Master [CONVOCATORIA]: Despachando itinerario de '${pauta.titulo}' a ${nombres.size} funcionario(s).")
-
-            for (nombreCrudo in nombres) {
-                val nombreLimpio = nombreCrudo.substringBefore("(").trim()
-                val usuario = repository.obtenerUsuarioActivo(nombreLimpio)
-                val telefono = usuario?.telefono ?: "Sin teléfono"
-                agregarNotificacionBot(
-                    "📲 [Despacho] $nombreLimpio ($telefono): '${pauta.titulo}' el ${pauta.fecha} a las ${pauta.hora} en ${pauta.ubicacion}."
-                )
-            }
+            val horaTexto = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+            agregarNotificacionBot("📲 [WhatsApp $horaTexto] '${pauta.titulo}': $detalleEnvio")
         }
     }
 

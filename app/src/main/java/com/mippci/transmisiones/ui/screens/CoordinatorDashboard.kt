@@ -267,13 +267,15 @@ fun CoordinatorDashboard(
         )
     }
 
-    // Diálogo de convocatoria individual por WhatsApp y despacho al Bot Central
+    // Diálogo de convocatoria real por WhatsApp (grupal, cola uno a uno e individual)
     pautaAConvocar?.let { pauta ->
         DialogoConvocarPersonal(
             pauta = pauta,
             allUsers = allUsers,
             onDismiss = { pautaAConvocar = null },
-            onConvocarBot = { viewModel.convocarPersonal(pauta.id) }
+            onRegistrarEnvio = { detalle ->
+                viewModel.registrarConvocatoriaWhatsApp(pauta.id, detalle)
+            }
         )
     }
 
@@ -455,7 +457,7 @@ private fun PestanaPautas(
                         Icon(Icons.Default.Send, contentDescription = null, tint = MippciLightBlue, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "CONVOCAR PERSONAL VÍA WHATSAPP / BOT",
+                            text = "CONVOCAR PERSONAL POR WHATSAPP",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             color = MippciLightBlue
                         )

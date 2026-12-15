@@ -555,33 +555,157 @@ private fun DialogoSelectorPersonal(
 }
 
 // =============================================================================
-// DIÁLOGO 4: CONVOCATORIA DE PERSONAL POR WHATSAPP Y BOT CENTRAL
+// DIÁLOGO 4: CONVOCATORIA REAL POR WHATSAPP (GRUPAL, COLA GUIADA E INDIVIDUAL)
 // =============================================================================
+private data class ConvocadoInfo(
+    val nombre: String,
+    val rol: String,
+    val telefono: String
+)
+
+/**
+ * Modal para despachar convocatorias reales por WhatsApp a todos los asignados a una pauta.
+ *
+ * Ofrece tres modos reales de envío:
+ * 1. Envío a todos (Grupo / selección múltiple en WhatsApp con 1 botón).
+ * 2. Cola guiada uno por uno (abre el chat directo de cada convocado y marca cuáles ya se enviaron).
+ * 3. Envío individual tocando el botón verde de WhatsApp en cada tarjeta.
+ */
 @Composable
 fun DialogoConvocarPersonal(
     pauta: PautaEntity,
     allUsers: List<UserEntity>,
     onDismiss: () -> Unit,
-    onConvocarBot: () -> Unit
+    onRegistrarEnvio: (String) -> Unit
 ) {
     val context = LocalContext.current
     var mensajeEstado by remember { mutableStateOf("") }
-    val nombres = pauta.personalAsignado.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+    // Lleva el registro en pantalla de qué convocados ya recibieron su WhatsApp en esta sesión
+    val enviados = remember { mutableStateListOf<String>() }
+
+    // Construye la lista estructurada de convocados cruzando sus nombres con la base de usuarios
+    val convocados = remember(pauta.personalAsignado, allUsers) {
+        pauta.personalAsignado
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .map { nombreCrudo ->
+                val nombreLimpio = nombreCrudo.substringBefore("(").trim()
+                val usuario = allUsers.find { it.username.equals(nombreLimpio, ignoreCase = true) }
+                ConvocadoInfo(
+                    nombre = nombreLimpio,
+                    rol = usuario?.rol ?: nombreCrudo.substringAfter("(", "").substringBefore(")").ifBlank { "Técnico" },
+                    telefono = usuario?.telefono.orEmpty()
+                )
+            }
+    }
+
+    val conTelefono = convocados.filter { it.telefono.isNotBlank() }
+    val pendientesConTelefono = conTelefono.filter { it.nombre !in enviados }
+
+    /** Genera el mensaje oficial personalizado para un funcionario específico. */
+    fun construirMensajeIndividual(persona: ConvocadoInfo): String {
+        return "📢 *CONVOCATORIA OFICIAL MIPPCI*\n\n" +
+            "Estimado(a) *${persona.nombre}* (${persona.rol}), ha sido convocado(a) a la siguiente cobertura:\n\n" +
+            "🎥 *Pauta:* ${pauta.titulo}\n" +
+            "📅 *Fecha:* ${pauta.fecha}\n" +
+            "⏰ *Hora:* ${pauta.hora}\n" +
+            "📍 *Ubicación:* ${pauta.ubicacion}\n" +
+            "📡 *Satélite:* ${pauta.sateliteNombre} (${pauta.sateliteFrecuencia} / ${pauta.satelitePolarizacion})\n\n" +
+            "Por favor confirme recepción y disponibilidad."
+    }
+
+    /** Genera el mensaje consolidado con la lista completa de convocados para enviar a un grupo o varios chats. */
+    fun construirMensajeTodos(): String {
+        val listaPersonal = convocados.joinToString("\n") { c ->
+            val tel = if (c.telefono.isNotBlank()) " (${c.telefono})" else ""
+            "• ${c.nombre} — ${c.rol}$tel"
+        }
+        return "📢 *CONVOCATORIA GENERAL DE TRANSMISIÓN MIPPCI*\n\n" +
+            "🎥 *Pauta:* ${pauta.titulo}\n" +
+            "📅 *Fecha:* ${pauta.fecha}\n" +
+            "⏰ *Hora:* ${pauta.hora}\n" +
+            "📍 *Ubicación:* ${pauta.ubicacion}\n" +
+            "📡 *Satélite:* ${pauta.sateliteNombre} (${pauta.sateliteFrecuencia} / ${pauta.satelitePolarizacion})\n\n" +
+            "👥 *Personal Convocado:*\n$listaPersonal\n\n" +
+            "Por favor confirmar recepción y salida a sitio."
+    }
+
+    /** Abre el chat directo de WhatsApp de un funcionario específico y lo marca como enviado. */
+    fun enviarWhatsAppIndividual(persona: ConvocadoInfo) {
+        if (persona.telefono.isBlank()) {
+            mensajeEstado = "${persona.nombre} no tiene número telefónico registrado."
+            return
+        }
+        val telFormateado = MippciConstants.formatearNumeroWhatsApp(persona.telefono)
+        val textoCodificado = URLEncoder.encode(construirMensajeIndividual(persona), "UTF-8")
+        val uriWhatsApp = Uri.parse("https://api.whatsapp.com/send?phone=$telFormateado&text=$textoCodificado")
+        try {
+            val intent = Intent(Intent.ACTION_VIEW, uriWhatsApp)
+            context.startActivity(intent)
+            if (persona.nombre !in enviados) enviados.add(persona.nombre)
+            onRegistrarEnvio("WhatsApp directo abierto para ${persona.nombre} (${persona.telefono}).")
+            mensajeEstado = "Chat de WhatsApp abierto para ${persona.nombre} (${enviados.size}/${conTelefono.size})."
+        } catch (e: Exception) {
+            mensajeEstado = "No se pudo abrir WhatsApp: ${e.localizedMessage}"
+        }
+    }
+
+    /**
+     * Abre WhatsApp directamente con el mensaje completo para enviarlo en un toque al grupo
+     * de transmisiones o seleccionar múltiples convocados a la vez.
+     */
+    fun enviarWhatsAppATodos() {
+        val mensajeGrupal = construirMensajeTodos()
+        val pm = context.packageManager
+        val paqueteWhatsApp = listOf("com.whatsapp", "com.whatsapp.w4b").firstOrNull { pkg ->
+            try {
+                pm.getPackageInfo(pkg, 0)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        try {
+            if (paqueteWhatsApp != null) {
+                // Abre directamente la pantalla de selección múltiple / grupos dentro de WhatsApp
+                val intentWa = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    setPackage(paqueteWhatsApp)
+                    putExtra(Intent.EXTRA_TEXT, mensajeGrupal)
+                }
+                context.startActivity(intentWa)
+            } else {
+                // Respaldo si WhatsApp no está instalado (ej. emulador): abre WhatsApp Web o selector compartir
+                val intentCompartir = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, mensajeGrupal)
+                }
+                context.startActivity(Intent.createChooser(intentCompartir, "Enviar convocatoria a todos vía WhatsApp..."))
+            }
+            convocados.forEach { if (it.nombre !in enviados) enviados.add(it.nombre) }
+            onRegistrarEnvio("Convocatoria masiva enviada por WhatsApp para ${convocados.size} funcionario(s).")
+            mensajeEstado = "WhatsApp abierto para enviar a todos los convocados."
+        } catch (e: Exception) {
+            mensajeEstado = "Error al abrir WhatsApp: ${e.localizedMessage}"
+        }
+    }
 
     Dialog(onDismissRequest = onDismiss) {
         Card(
-            modifier = Modifier.fillMaxWidth().fillMaxHeight(0.8f),
+            modifier = Modifier.fillMaxWidth().fillMaxHeight(0.86f),
             colors = CardDefaults.cardColors(containerColor = SlateSurface),
             shape = RoundedCornerShape(24.dp)
         ) {
-            Column(modifier = Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(modifier = Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "CONVOCATORIA MIPPCI",
+                        text = "CONVOCATORIA WHATSAPP",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = MippciAmber
                     )
@@ -601,28 +725,27 @@ fun DialogoConvocarPersonal(
                     Text(
                         text = mensajeEstado,
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = StatusGreen,
+                        color = StatusGreenLight,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(StatusGreen.copy(alpha = 0.12f), RoundedCornerShape(8.dp))
+                            .background(StatusGreen.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
                             .padding(8.dp)
                     )
                 }
 
-                if (nombres.isEmpty()) {
+                if (convocados.isEmpty()) {
                     Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Text("Esta pauta no tiene personal asignado aún.", color = TextMuted, style = MaterialTheme.typography.bodySmall)
                     }
                 } else {
-                    LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(nombres) { nombreCrudo ->
-                            val nombreLimpio = nombreCrudo.substringBefore("(").trim()
-                            val usuario = allUsers.find { it.username.equals(nombreLimpio, ignoreCase = true) }
-                            val telefono = usuario?.telefono.orEmpty()
-                            val rol = usuario?.rol ?: "Técnico"
-
+                    LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(convocados) { persona ->
+                            val yaEnviado = persona.nombre in enviados
                             Card(
-                                colors = CardDefaults.cardColors(containerColor = SlateSurfaceVariant),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (yaEnviado) StatusGreen.copy(alpha = 0.14f) else SlateSurfaceVariant
+                                ),
+                                border = if (yaEnviado) BorderStroke(1.dp, StatusGreen.copy(alpha = 0.6f)) else null,
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -632,57 +755,86 @@ fun DialogoConvocarPersonal(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(nombreLimpio, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = TextLight)
-                                        Text("Rol: $rol", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(persona.nombre, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = TextLight)
+                                            if (yaEnviado) {
+                                                Text("✓ ENVIADO", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 9.sp), color = StatusGreenLight)
+                                            }
+                                        }
+                                        Text("Rol: ${persona.rol}", style = MaterialTheme.typography.bodySmall, color = TextMuted)
                                         Text(
-                                            text = if (telefono.isNotBlank()) "Telf: $telefono" else "Sin teléfono registrado",
+                                            text = if (persona.telefono.isNotBlank()) "Telf: ${persona.telefono}" else "Sin teléfono registrado",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = if (telefono.isNotBlank()) MippciLightBlue else StatusRed
+                                            color = if (persona.telefono.isNotBlank()) MippciLightBlue else StatusRed
                                         )
                                     }
 
                                     IconButton(
-                                        onClick = {
-                                            if (telefono.isBlank()) {
-                                                mensajeEstado = "$nombreLimpio no tiene teléfono registrado."
-                                                return@IconButton
-                                            }
-                                            onConvocarBot()
-                                            val telFormateado = MippciConstants.formatearNumeroWhatsApp(telefono)
-                                            val texto = "📢 *CONVOCATORIA MIPPCI*\n\nEstimado(a) *$nombreLimpio*, ha sido convocado(a):\n" +
-                                                "🎥 *Pauta:* ${pauta.titulo}\n📅 *Fecha:* ${pauta.fecha}\n⏰ *Hora:* ${pauta.hora}\n" +
-                                                "📍 *Ubicación:* ${pauta.ubicacion}\n📡 *Satélite:* ${pauta.sateliteNombre} (${pauta.sateliteFrecuencia} / ${pauta.satelitePolarizacion})"
-                                            try {
-                                                val intent = Intent(
-                                                    Intent.ACTION_VIEW,
-                                                    Uri.parse("https://api.whatsapp.com/send?phone=$telFormateado&text=${URLEncoder.encode(texto, "UTF-8")}")
-                                                )
-                                                context.startActivity(intent)
-                                                mensajeEstado = "Convocatoria enviada a $nombreLimpio."
-                                            } catch (e: Exception) {
-                                                mensajeEstado = "Error al abrir WhatsApp: ${e.localizedMessage}"
-                                            }
-                                        },
-                                        modifier = Modifier.background(Color(0xFF25D366), CircleShape).size(36.dp)
+                                        onClick = { enviarWhatsAppIndividual(persona) },
+                                        modifier = Modifier
+                                            .background(if (yaEnviado) StatusGreen else Color(0xFF25D366), CircleShape)
+                                            .size(36.dp)
                                     ) {
-                                        Icon(Icons.Default.Send, contentDescription = "Enviar WhatsApp", tint = Color.White, modifier = Modifier.size(16.dp))
+                                        Icon(
+                                            imageVector = if (yaEnviado) Icons.Default.Check else Icons.Default.Send,
+                                            contentDescription = "Enviar WhatsApp",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(16.dp)
+                                        )
                                     }
                                 }
                             }
                         }
                     }
-                }
 
-                Button(
-                    onClick = {
-                        onConvocarBot()
-                        onDismiss()
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = SlateSurfaceVariant),
-                    border = BorderStroke(1.dp, MippciLightBlue)
-                ) {
-                    Text("DESPACHAR TODOS AL BOT CENTRAL", color = MippciLightBlue, fontWeight = FontWeight.Bold)
+                    // BOTÓN PRINCIPAL: Envía por WhatsApp a todos (grupo o selección múltiple en 1 toque)
+                    Button(
+                        onClick = { enviarWhatsAppATodos() },
+                        modifier = Modifier.fillMaxWidth().height(46.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF25D366)),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Default.Send, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "ENVIAR WHATSAPP A TODOS (${convocados.size})",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
+                    }
+
+                    // BOTÓN SECUNDARIO: Cola guiada chat por chat (útil si no están en un grupo común)
+                    if (conTelefono.isNotEmpty()) {
+                        val siguiente = pendientesConTelefono.firstOrNull()
+                        OutlinedButton(
+                            onClick = {
+                                if (siguiente != null) {
+                                    enviarWhatsAppIndividual(siguiente)
+                                } else {
+                                    // Reinicia la cola si ya se enviaron todos y el usuario quiere reenviar
+                                    enviados.clear()
+                                    conTelefono.firstOrNull()?.let { enviarWhatsAppIndividual(it) }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().height(42.dp),
+                            border = BorderStroke(1.dp, MippciAmber),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text(
+                                text = if (siguiente != null) {
+                                    "CHAT DIRECTO SIGUIENTE: ${siguiente.nombre} (${enviados.size}/${conTelefono.size})"
+                                } else {
+                                    "✓ TODOS ENVIADOS (${conTelefono.size}/${conTelefono.size}) — REENVIAR"
+                                },
+                                color = MippciAmber,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
         }
