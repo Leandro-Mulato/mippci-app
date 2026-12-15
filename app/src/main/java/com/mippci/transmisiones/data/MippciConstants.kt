@@ -119,4 +119,17 @@ object MippciConstants {
     fun deserializarPuntosRuta(serializado: String): List<String> {
         return serializado.split(SEPARADOR_RUTA).map { it.trim() }.filter { it.isNotEmpty() }
     }
+
+    /**
+     * Comprueba con precisión si un funcionario específico figura dentro del campo
+     * `personalAsignado` de una pauta (formato: "Nombre Apellido (Rol), Otro Nombre (Rol)").
+     */
+    fun estaUsuarioPautado(personalAsignado: String, username: String): Boolean {
+        val buscado = username.trim()
+        if (buscado.isEmpty() || personalAsignado.isBlank()) return false
+        return personalAsignado
+            .split(",")
+            .map { it.substringBefore("(").trim() }
+            .any { it.equals(buscado, ignoreCase = true) }
+    }
 }

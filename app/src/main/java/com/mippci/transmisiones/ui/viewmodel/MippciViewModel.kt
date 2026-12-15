@@ -20,7 +20,10 @@ import java.util.Locale
  * de falla, rutas de cobertura y sincronización automática con Supabase PostgreSQL).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-class MippciViewModel(private val repository: PautaRepository) : ViewModel() {
+class MippciViewModel(
+    private val repository: PautaRepository,
+    private val notificacionHelper: NotificacionPautaHelper? = null
+) : ViewModel() {
 
     // =========================================================================
     // SECCIÓN 1: FLUJOS REACTIVOS DE BASE DE DATOS (SIEMPRE SINCRONIZADOS)
@@ -121,6 +124,32 @@ class MippciViewModel(private val repository: PautaRepository) : ViewModel() {
                 if (repository.supabaseConfig.estaConfigurada()) {
                     sincronizarConNube(silenciosa = true)
                 }
+            }
+        }
+
+        // 4. Observa cambios en el usuario conectado y en las pautas activas para emitir
+        //    una notificación nativa de Android en cuanto el funcionario sea pautado.
+        viewModelScope.launch {
+            combine(_currentUserName, repository.pautasActivas) { usuario, listaPautas ->
+                usuario to listaPautas
+            }.collect { (usuario, listaPautas) ->
+                verificarYNotificarPautas(usuario, listaPautas)
+            }
+        }
+    }
+
+    /** Revisa nuevamente si el usuario activo tiene pautas asignadas pendientes de notificar. */
+    fun revisarNotificacionesPautasPendientes() {
+        verificarYNotificarPautas(_currentUserName.value, pautas.value)
+    }
+
+    /** Recorre las pautas activas y lanza notificación del sistema si el usuario actual figura en alguna nueva. */
+    private fun verificarYNotificarPautas(usuario: String, listaPautas: List<PautaEntity>) {
+        if (usuario.isBlank() || notificacionHelper == null) return
+        for (pauta in listaPautas) {
+            val notificada = notificacionHelper.notificarSiCorresponde(usuario, pauta)
+            if (notificada) {
+                agregarNotificacionBot("🔔 Notificación enviada a '$usuario': pautado en '${pauta.titulo}'.")
             }
         }
     }
@@ -591,13 +620,16 @@ class MippciViewModel(private val repository: PautaRepository) : ViewModel() {
 }
 
 /**
- * Fábrica para instanciar [MippciViewModel] inyectándole el [PautaRepository].
+ * Fábrica para instanciar [MippciViewModel] inyectándole el [PautaRepository] y el [NotificacionPautaHelper].
  */
-class MippciViewModelFactory(private val repository: PautaRepository) : ViewModelProvider.Factory {
+class MippciViewModelFactory(
+    private val repository: PautaRepository,
+    private val notificacionHelper: NotificacionPautaHelper? = null
+) : ViewModelProvider.Factory {
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(MippciViewModel::class.java)) {
             @Suppress("UNCHECKED_CAST")
-            return MippciViewModel(repository) as T
+            return MippciViewModel(repository, notificacionHelper) as T
         }
         throw IllegalArgumentException("Clase ViewModel desconocida: ${modelClass.name}")
     }

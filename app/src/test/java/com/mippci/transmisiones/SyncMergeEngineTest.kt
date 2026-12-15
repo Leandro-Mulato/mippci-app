@@ -141,4 +141,13 @@ class SyncMergeEngineTest {
         assertTrue(valida.esValida)
         assertEquals("https://miproyecto123.supabase.co", valida.urlLimpia)
     }
+
+    @Test
+    fun estaUsuarioPautado_detectaCoincidenciaExactaConRolSinFalsosPositivos() {
+        val personal = "Leandro Mulato (Asistente de audio), Nelson Vite (Coordinador)"
+        assertTrue(MippciConstants.estaUsuarioPautado(personal, "Leandro Mulato"))
+        assertTrue(MippciConstants.estaUsuarioPautado(personal, "nelson vite"))
+        assertFalse(MippciConstants.estaUsuarioPautado(personal, "Leandro"))
+        assertFalse(MippciConstants.estaUsuarioPautado(personal, "Alvaro Perez"))
+    }
 }

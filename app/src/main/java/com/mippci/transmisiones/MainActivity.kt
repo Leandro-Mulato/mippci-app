@@ -1,9 +1,13 @@
 package com.mippci.transmisiones
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -11,9 +15,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import com.mippci.transmisiones.data.AppDatabase
 import com.mippci.transmisiones.data.MippciConstants
+import com.mippci.transmisiones.data.NotificacionPautaHelper
 import com.mippci.transmisiones.data.PautaRepository
 import com.mippci.transmisiones.data.SupabaseConfig
 import com.mippci.transmisiones.data.SupabaseSyncService
@@ -34,14 +40,27 @@ import com.mippci.transmisiones.ui.viewmodel.MippciViewModelFactory
  * 3. Controlar la navegación entre Login, Panel de Coordinación y Flujo Técnico según el rol activo.
  */
 class MainActivity : ComponentActivity() {
+
+    private var viewModelRef: MippciViewModel? = null
+
+    /** Lanzador oficial de Android 13+ para solicitar el permiso de notificaciones del sistema. */
+    private val solicitarPermisoNotificaciones = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { concedido ->
+        if (concedido) {
+            viewModelRef?.revisarNotificacionesPautasPendientes()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        // Ensamblaje de dependencias de la capa de datos (offline-first + nube Supabase)
+        // Ensamblaje de dependencias de la capa de datos (offline-first + nube Supabase + notificaciones)
         val baseDeDatos = AppDatabase.obtenerBaseDeDatos(this)
         val supabaseConfig = SupabaseConfig(this)
         val syncService = SupabaseSyncService(supabaseConfig)
+        val notificacionHelper = NotificacionPautaHelper(this)
         val repository = PautaRepository(
             dao = baseDeDatos.pautaDao(),
             supabaseConfig = supabaseConfig,
@@ -49,8 +68,17 @@ class MainActivity : ComponentActivity() {
         )
 
         // Creación del ViewModel principal usando su Factory
-        val factory = MippciViewModelFactory(repository)
+        val factory = MippciViewModelFactory(repository, notificacionHelper)
         val viewModel = ViewModelProvider(this, factory)[MippciViewModel::class.java]
+        viewModelRef = viewModel
+
+        // Solicita permiso de notificaciones en Android 13+ para avisar cuando el usuario sea pautado
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val estadoPermiso = ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+            if (estadoPermiso != PackageManager.PERMISSION_GRANTED) {
+                solicitarPermisoNotificaciones.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
 
         setContent {
             MippciTheme {
